@@ -1,0 +1,75 @@
+"""
+Example usage of CropBench dataset loader
+"""
+
+import torch
+from torch.utils.data import DataLoader
+from cropbench.datasets import BreizhCropDataset
+
+
+def main():
+    # Initialize dataset (combines all regions: frh01+frh02=train, frh03=val, frh04=test)
+    print("Loading BreizhCrop dataset...")
+    dataset = BreizhCropDataset(root='./data/breizhcrops_dataset')
+    
+    print(f"Total dataset size: {len(dataset)}")
+    print(f"Train size: {len(dataset.train_dataset)}")
+    print(f"Val size: {len(dataset.val_dataset)}")
+    print(f"Test size: {len(dataset.test_dataset)}")
+    print(f"Sequence length: {dataset.sequence_length}")
+    print(f"Number of features: {dataset.num_features}")
+    print(f"Number of classes: {dataset.num_classes}")
+    
+    # Get splits
+    train_dataset = dataset.get_split('train')
+    val_dataset = dataset.get_split('val')
+    test_dataset = dataset.get_split('test')
+    
+    # Custom collate function
+    def collate_fn(batch):
+        """Custom collate function to handle (x, y, extras) tuples."""
+        time_series = torch.stack([item[0] for item in batch])
+        labels = torch.stack([item[1] for item in batch])
+        extras = [item[2] for item in batch]  # List of dicts with metadata
+        return time_series, labels, extras
+    
+    # Create dataloaders for each split
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=32,
+        shuffle=True,
+        collate_fn=collate_fn,
+        num_workers=0
+    )
+    
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=32,
+        shuffle=False,
+        collate_fn=collate_fn,
+        num_workers=0
+    )
+    
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=32,
+        shuffle=False,
+        collate_fn=collate_fn,
+        num_workers=0
+    )
+    
+    # Iterate over a few batches from train loader
+    print("\nIterating over train batches...")
+    for batch_idx, (time_series, labels, extras) in enumerate(train_loader):
+        print(f"Batch {batch_idx}:")
+        print(f"  Time series shape: {time_series.shape}")  # Should be (batch_size, 45, 10)
+        print(f"  Labels shape: {labels.shape}")  # Should be (batch_size,)
+        print(f"  Labels: {labels.tolist()[:5]}...")  # Show first 5
+        print(f"  Extras (field_ids): {[e.get('field_id') for e in extras][:5]}...")  # Show first 5
+        
+        if batch_idx >= 2:  # Only show first 3 batches
+            break
+
+
+if __name__ == "__main__":
+    main()
