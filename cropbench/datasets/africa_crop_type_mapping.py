@@ -17,7 +17,6 @@ import torchvision.transforms as transforms
 
 from .base import BaseCropDataset
 
-
 # Band indices
 BANDS = {
     's1': {'VV': 0, 'VH': 1, 'RATIO': 2},
@@ -94,6 +93,13 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     This dataset contains satellite imagery from Sentinel-1, Sentinel-2, and Planet
     satellites with crop type labels for semantic segmentation in Africa.
+    
+    Returns:
+        __getitem__ returns (x_dict, y_map, extras_dict) where:
+        - x_dict: Dictionary with keys 's1', 's2', 'planet', each containing 
+                 tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps
+        - y_map: Crop type label map as tensor of shape (H, W) with integer labels (0-3)
+        - extras_dict: Dictionary with 'location_id' key
     
     Supported countries:
         - 'ghana' (or 'official')

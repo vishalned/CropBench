@@ -1,0 +1,77 @@
+"""
+Example usage of Africa Crop Type Mapping dataset
+"""
+
+import torch
+from torch.utils.data import DataLoader
+from cropbench.datasets import AfricaCropTypeMappingDataset
+
+
+def main():
+    # Initialize dataset
+    print("Loading Africa Crop Type Mapping dataset...")
+    dataset = AfricaCropTypeMappingDataset(
+        root_dir='data',
+        country='ghana',  # or 'southsudan'
+        split='train'
+    )
+    
+    print(f"Dataset size: {len(dataset)}")
+    print(f"Sequence length: {dataset.sequence_length}")
+    print(f"Number of features: {dataset.num_features}")
+    print(f"Number of classes: {dataset.num_classes}")
+    print(f"Country: {dataset.country}")
+    
+    # Get a single sample
+    print("\nSingle sample:")
+    x, y, extras = dataset[0]
+    print(f"Input x type: {type(x)}")
+    print(f"Input x keys: {x.keys() if isinstance(x, dict) else 'N/A'}")
+    if isinstance(x, dict):
+        for key, value in x.items():
+            print(f"  {key} shape: {value.shape}")
+    print(f"Label y shape: {y.shape}")
+    print(f"Extras: {extras}")
+    
+    # Custom collate function for spatial-temporal data
+    def collate_fn(batch):
+        """Custom collate function to handle (x, y, extras) tuples."""
+        # x is a dict with 's1', 's2', 'planet' keys
+        # y is a spatial label map
+        # extras is a dict
+        x_dicts = [item[0] for item in batch]
+        y_tensors = torch.stack([item[1] for item in batch])
+        extras_list = [item[2] for item in batch]
+        
+        # Stack each satellite data separately
+        x_batched = {}
+        for key in x_dicts[0].keys():
+            x_batched[key] = torch.stack([x[key] for x in x_dicts])
+        
+        return x_batched, y_tensors, extras_list
+    
+    # Create dataloader
+    dataloader = DataLoader(
+        dataset,
+        batch_size=4,  # Smaller batch size for spatial data
+        shuffle=True,
+        collate_fn=collate_fn,
+        num_workers=0
+    )
+    
+    # Iterate over a few batches
+    print("\nIterating over batches...")
+    for batch_idx, (x_batched, y_batched, extras_list) in enumerate(dataloader):
+        print(f"Batch {batch_idx}:")
+        print(f"  x_batched keys: {x_batched.keys()}")
+        for key, value in x_batched.items():
+            print(f"  {key} shape: {value.shape}")
+        print(f"  y_batched shape: {y_batched.shape}")
+        print(f"  Extras (location_ids): {[e.get('location_id') for e in extras_list]}")
+        
+        if batch_idx >= 2:  # Only show first 3 batches
+            break
+
+
+if __name__ == "__main__":
+    main()

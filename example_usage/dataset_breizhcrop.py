@@ -1,5 +1,5 @@
 """
-Example usage of CropBench dataset loader
+Example usage of BreizhCrop dataset
 """
 
 import torch
@@ -10,7 +10,7 @@ from cropbench.datasets import BreizhCropDataset
 def main():
     # Initialize dataset (combines all regions: frh01+frh02=train, frh03=val, frh04=test)
     print("Loading BreizhCrop dataset...")
-    dataset = BreizhCropDataset(root='./data/breizhcrops_dataset')
+    dataset = BreizhCropDataset(level='L2A')
     
     print(f"Total dataset size: {len(dataset)}")
     print(f"Train size: {len(dataset.train_dataset)}")
@@ -69,6 +69,13 @@ def main():
         
         if batch_idx >= 2:  # Only show first 3 batches
             break
+    
+    # Get a single sample
+    print("\nSingle sample:")
+    x, y, extras = dataset[0]
+    print(f"Time series shape: {x.shape}")
+    print(f"Label: {y.item()}")
+    print(f"Extras: {extras}")
 
 
 if __name__ == "__main__":

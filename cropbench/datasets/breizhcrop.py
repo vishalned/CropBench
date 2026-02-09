@@ -28,6 +28,12 @@ class BreizhCropDataset(BaseCropDataset):
     - Val: frh03
     - Test: frh04
     
+    Returns:
+        __getitem__ returns (x_tensor, y_label, extras_dict) where:
+        - x_tensor: Time series tensor of shape (sequence_length=45, num_features=13) with S2_L2A data
+        - y_label: Crop type label as integer tensor (0-12, 13 classes)
+        - extras_dict: Dictionary with 'field_id' key
+    
     Args:
         level: Processing level (default: 'L2A')
         root: Root directory for data (optional, passed to breizhcrops)
