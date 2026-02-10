@@ -7,4 +7,9 @@ __pycache__/
 
 
 # external code
-AgML-CY-Bench/
+external_code/
+
+# random tmp stuff
+*.out*
+slurm_tmp.sh*
+.cursor/
