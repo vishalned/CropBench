@@ -270,6 +270,130 @@ extras = {'location_id': 12345}
 
 ---
 
+## PEP725 + OpenMeteo Phenology Time-Series Dataset
+
+This dataset family is implemented by `PhenologyTimeSeriesDataset` and is designed
+for **time-to-event phenology prediction** (e.g. day-of-year of a BBCH stage)
+using meteorological time series.
+
+The first concrete instance you created is **maize phenology in Germany**
+based on PEP725 Zea mays observations and OpenMeteo weather.
+
+### Raw Data Format
+
+`PhenologyTimeSeriesDataset` is *generic* and expects preprocessed data in two files:
+
+1. **Time-series features** (`.npz`):
+
+   - Path: user-defined (e.g. `data/maize_de_meteo.npz`)
+   - Required key:
+     - `X`: NumPy array of shape `(N, T, F)` where:
+       - `N`: number of site-year samples
+       - `T`: sequence length (e.g. number of days in the season)
+       - `F`: number of features per time step (e.g. 2 for temperature + daylight)
+   - Optional keys (all 1D arrays of length `N`):
+     - `field_id`: site / station identifier
+     - `year`: year of the phenological season
+     - `lat`, `lon`: latitude / longitude of the location
+     - `crop_name`: crop label (e.g. `"Zea mays"`)
+     - any other metadata; these will be exposed via `extras`.
+
+2. **Phenology labels / metadata** (`.csv`):
+
+   - Path: user-defined (e.g. `data/maize_de_phenology.csv`)
+   - Must contain one row per sample (N rows total) and at least:
+     - `target_doy` (or another column specified via `target_column`):
+       day-of-year (1–365/366) of the target phenological stage.
+   - Can contain any additional columns (e.g. `field_id`, `year`, `lat`, `lon`,
+     `crop_name`, `bbch_code`); these are passed through to `extras`.
+
+For your **maize in Germany** use case, these files are created by the helper script
+`cropbench/utils/preprocess_pep725_maize_to_phenology.py`, which:
+
+- Reads PEP725 Zea mays observations for Germany (species code 440, subgroup 0).
+- Selects BBCH 51 as the target stage and converts its day-of-year to `target_doy`.
+- Restricts to years where OpenMeteo data was downloaded (1980–2024).
+- Loads daily OpenMeteo time series:
+  - `temperature_2m_mean`
+  - `daylight_duration`
+- Aligns phenology labels and weather for each `(station, year)` and discards
+  any samples where weather is missing.
+- Writes:
+  - `data/maize_de_meteo.npz` with `X` (N, 365, 2) and metadata arrays.
+  - `data/maize_de_phenology.csv` with `target_doy` and metadata columns.
+
+### Modalities
+
+- **Temporal features (X)**:
+  - Example: daily meteorological variables such as mean temperature and
+    daylight duration over the crop season.
+  - Shape: `(T, F)` per sample, typically `T = 365`, `F = 2` in the maize case.
+
+- **Target (y)**:
+  - Scalar regression target (e.g. DOY of a BBCH stage).
+  - For maize: `target_doy` corresponding to BBCH 51 (e.g. tasseling / heading).
+
+### Dataset Class Processing
+
+1. **Data Loading**:
+
+   - Loads `X` from the `.npz` file and converts it to a tensor of shape
+     `(N, T, F)`.
+   - Stores any additional 1D arrays from the `.npz` (e.g. `field_id`, `year`,
+     `lat`, `lon`, `crop_name`) for use as metadata.
+   - Loads the CSV into a Pandas DataFrame and extracts the `target_column`
+     (default: `target_doy`) as a float32 tensor `y` of shape `(N,)`.
+   - Verifies that the number of rows in the CSV matches `N` in `X`.
+
+2. **Indexing (`__getitem__`)**:
+
+   - Returns a dictionary-style sample for index `i`:
+     - `x`: time series tensor `X[i]` with shape `(T, F)`.
+     - `y`: scalar tensor with the target value.
+     - `extras`: metadata dictionary combining:
+       - All non-target columns from the CSV row `i`.
+       - All 1D metadata arrays from the `.npz` entry `i`.
+
+3. **Shape / meta properties**:
+
+   - `sequence_length`: returns `T`.
+   - `num_features`: returns `F`.
+   - `num_classes`: fixed to `1` (regression) so generic training loops can use it.
+
+### Output Format
+
+Returns tuple: `(x, y, extras)`
+
+- **`x`**: Time series tensor of shape `(T, F)`:
+  - For maize example: `(365, 2)` with daily:
+    - `temperature_2m_mean`
+    - `daylight_duration`
+
+- **`y`**: Scalar regression target:
+  - For maize example: `target_doy` (DOY of BBCH 51).
+
+- **`extras`**: Dictionary with metadata:
+  - Typical keys: `field_id`, `year`, `lat`, `lon`, `crop_name`, `bbch_code`
+  - Plus any additional 1D arrays from the `.npz`.
+
+**Example**:
+```python
+x = tensor([[ 1.2, 10.5],
+            [ 1.3, 10.6],
+            ...])  # shape: (365, 2)
+y = tensor(145.)  # e.g. DOY 145 for BBCH 51
+extras = {
+    'field_id': 1234,
+    'year': 2005,
+    'lat': 52.1,
+    'lon': 8.6,
+    'crop_name': 'Zea mays',
+    'bbch_code': 51,
+}
+```
+
+---
+
 ## Common Interface
 
 All datasets inherit from `BaseCropDataset` and implement:
