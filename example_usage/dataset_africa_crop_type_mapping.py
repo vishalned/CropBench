@@ -11,7 +11,7 @@ def main():
     # Initialize dataset
     print("Loading Africa Crop Type Mapping dataset...")
     dataset = AfricaCropTypeMappingDataset(
-        root_dir='data',
+        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
         country='ghana',  # or 'southsudan'
         split='train'
     )

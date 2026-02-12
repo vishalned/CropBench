@@ -8,8 +8,9 @@ Reimplemented to minimize dependencies on cybench packages.
 import os
 from pathlib import Path
 from typing import Tuple, Dict, Any, List, Optional
-import pandas as pd
+
 import numpy as np
+import pandas as pd
 import torch
 
 from .base import BaseCropDataset
@@ -19,6 +20,46 @@ KEY_LOC = "adm_id"
 KEY_YEAR = "year"
 KEY_TARGET = "yield"
 KEY_DATES = "dates"
+
+# Crop calendar / season configuration (mirrors CY-Bench defaults)
+MIN_INPUT_YEAR = 2000
+MAX_INPUT_YEAR = 2023
+FORECAST_LEAD_TIME = "middle-of-season"
+SPINUP_DAYS = 90
+
+# Crop calendar column names (same semantics as upstream)
+CROP_CALENDAR_DOYS = ["sos", "eos"]
+CROP_CALENDAR_DATES = ["sos_date", "eos_date", "cutoff_date"]
+KEY_CROP_SEASON = "crop_season"
+
+# Feature columns (simplified - can be extended)
+SOIL_PROPERTIES = ["awc", "bulk_density"]
+LOCATION_PROPERTIES = ["latitude", "longitude"]
+TIME_SERIES_INPUTS = {
+    "meteo": ["tmin", "tmax", "tavg", "prec", "cwb", "rad"],
+    "fpar": ["fpar"],
+    "ndvi": ["ndvi"],
+    "soil_moisture": ["ssm"],
+}
+
+# Time series predictors (flattened list of all temporal variables)
+TIME_SERIES_PREDICTORS = sum(TIME_SERIES_INPUTS.values(), [])
+
+# Aggregation functions (mirrors CY-Bench defaults)
+TIME_SERIES_AGGREGATIONS = {
+    "tmin": "min",
+    "tmax": "max",
+    "tavg": "mean",
+    "prec": "sum",
+    "cwb": "sum",
+    "rad": "mean",
+    "fpar": "mean",
+    "ndvi": "mean",
+    "ssm": "mean",
+}
+
+# Internal key used when combining all time series into a single DataFrame
+KEY_COMBINED_TS = "combined_ts"
 
 
 def align_inputs_and_labels(df_y: pd.DataFrame, dfs_x: Dict[str, pd.DataFrame]) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
@@ -106,6 +147,181 @@ def align_inputs_and_labels(df_y: pd.DataFrame, dfs_x: Dict[str, pd.DataFrame]) 
     
     return df_y, dfs_x
 
+
+def _add_cutoff_days(df: pd.DataFrame, lead_time: str) -> pd.DataFrame:
+    """
+    Add a column with cutoff days relative to end of season.
+
+    This mirrors cybench.datasets.alignment.add_cutoff_days.
+    """
+    if "day" in lead_time:
+        df["cutoff_days"] = int(lead_time.split("-")[0])
+    else:
+        # season-based lead times
+        if lead_time == "middle-of-season":
+            df["cutoff_days"] = (df["season_length"] // 2).astype(int)
+        elif lead_time == "quarter-of-season":
+            df["cutoff_days"] = (df["season_length"] // 4).astype(int)
+        else:
+            raise Exception(f'Unrecognized lead time "{lead_time}"')
+    return df
+
+
+def compute_crop_season_window(
+    df: pd.DataFrame,
+    min_year: int,
+    max_year: int,
+    lead_time: str = FORECAST_LEAD_TIME,
+) -> pd.DataFrame:
+    """
+    Compute crop season window used for forecasting.
+
+    This is a light reimplementation of cybench.datasets.alignment.compute_crop_season_window
+    and is fully generic across crops and countries.
+    """
+    # Keep only location and DOY columns
+    df = df[[KEY_LOC] + CROP_CALENDAR_DOYS]
+
+    # Ensure DOYs are integers and within [1, 366]
+    df = df.astype({k: int for k in CROP_CALENDAR_DOYS})
+
+    invalid_sos = df[(df["sos"] < 0) | (df["sos"] > 366)]
+    assert invalid_sos.empty, "Error: Some 'sos' values are out of range [0, 366]!"
+    df["sos"] = df["sos"].clip(1, 366)
+
+    invalid_eos = df[(df["eos"] < 0) | (df["eos"] > 366)]
+    assert invalid_eos.empty, "Error: Some 'eos' values are out of range [0, 366]!"
+    df["eos"] = df["eos"].clip(1, 366)
+
+    # Expand crop calendar across all years in [min_year, max_year]
+    df = pd.concat(
+        [df.assign(**{KEY_YEAR: yr}) for yr in range(min_year, max_year + 1)],
+        ignore_index=True,
+    )
+
+    # Convert DOYs to dates (year + day-of-year)
+    df["sos_date"] = pd.to_datetime(df[KEY_YEAR] * 1000 + df["sos"], format="%Y%j")
+    df["eos_date"] = pd.to_datetime(df[KEY_YEAR] * 1000 + df["eos"], format="%Y%j")
+
+    # Handle seasons that start in previous year (sos > eos)
+    df["sos_date"] = np.where(
+        (df["sos"] > df["eos"]),
+        df["sos_date"] + pd.offsets.DateOffset(years=-1),
+        df["sos_date"],
+    )
+
+    # Season length in days
+    df["season_length"] = (df["eos_date"] - df["sos_date"]).dt.days
+    assert df[df["season_length"] > 366].empty
+
+    # Add cutoff days and resulting season-window length
+    df = _add_cutoff_days(df, lead_time)
+    df["cutoff_date"] = df["eos_date"] - pd.to_timedelta(df["cutoff_days"], unit="d")
+    df["season_window_length"] = df["season_length"] + SPINUP_DAYS - df["cutoff_days"]
+
+    # Drop intermediate columns no longer needed
+    df.drop(columns=CROP_CALENDAR_DOYS + ["season_length", "cutoff_days"], inplace=True)
+
+    return df
+
+def interpolate_time_series_data(
+    dfs: List[pd.DataFrame], df_crop_season: pd.DataFrame, max_season_window_length: int
+) -> pd.DataFrame:
+    """
+    Interpolate daily time series onto a fixed crop-season window.
+
+    This is a light re-implementation of
+    `cybench.datasets.alignment.interpolate_time_series_data`.
+    """
+    # Combine time series data (all share the same MultiIndex)
+    df_ts = pd.concat(dfs, join="outer", axis=1)
+
+    # Create a dataframe with all dates for every location and year
+    df_all_dates = df_crop_season[["cutoff_date"]].copy()
+    df_all_dates["date"] = df_all_dates.apply(
+        lambda r: pd.date_range(
+            end=r["cutoff_date"], periods=max_season_window_length, freq="D"
+        ),
+        axis=1,
+    )
+    df_all_dates = df_all_dates.explode("date").drop(columns=["cutoff_date"])
+    df_all_dates.reset_index(inplace=True)
+    df_all_dates.set_index([KEY_LOC, KEY_YEAR, "date"], inplace=True)
+
+    # Merge to get all dates in time series data
+    df_ts = df_ts.merge(df_all_dates, how="outer", on=[KEY_LOC, KEY_YEAR, "date"])
+    del df_all_dates
+
+    # Interpolate missing values forward in time, then fill remaining NAs with 0
+    df_ts = df_ts.sort_index().interpolate(method="linear")
+    df_ts.fillna(0.0, inplace=True)
+
+    return df_ts
+
+
+def aggregate_time_series_data(df_ts: pd.DataFrame, aggregate_time_series_to: str) -> pd.DataFrame:
+    """
+    Aggregate time series data to the specified resolution.
+
+    Args:
+        df_ts: Time series data at daily resolution.
+        aggregate_time_series_to: "week" or "dekad".
+    """
+    if aggregate_time_series_to not in ["week", "dekad"]:
+        raise Exception(
+            f"Unsupported time series aggregation resolution {aggregate_time_series_to}"
+        )
+
+    # Ensure "date" is a column (not just an index level)
+    if "date" not in df_ts.columns:
+        assert "date" in df_ts.index.names
+        df_ts = df_ts.reset_index()
+
+    if aggregate_time_series_to == "week":
+        df_ts["week"] = df_ts["date"].dt.isocalendar().week
+        group_key = "week"
+    else:
+        # Dekadal index within a year
+        def _dekad_from_date(d: pd.Timestamp) -> int:
+            # 3 dekads per month, numbered 1..36
+            return (d.month - 1) * 3 + (1 if d.day <= 10 else 2 if d.day <= 20 else 3)
+
+        df_ts["dekad"] = df_ts["date"].apply(_dekad_from_date)
+        group_key = "dekad"
+
+    ts_aggrs = {k: TIME_SERIES_AGGREGATIONS[k] for k in TIME_SERIES_PREDICTORS}
+    # Keep one representative date per group
+    ts_aggrs["date"] = "min"
+
+    df_ts = (
+        df_ts.groupby([KEY_LOC, KEY_YEAR, group_key], observed=True)
+        .agg(ts_aggrs)
+        .reset_index()
+    )
+    df_ts.drop(columns=[group_key], inplace=True)
+
+    return df_ts
+
+
+def trim_time_series_data(sample: Dict[str, np.ndarray], num_time_steps: int, time_series_keys: List[str]) -> Dict[str, np.ndarray]:
+    """
+    Trim or left-pad time series to the provided number of time steps.
+
+    Mirrors `cybench.util.data.trim_time_series_data`.
+    """
+    for k in time_series_keys:
+        if sample[k].shape[0] > num_time_steps:
+            sample[k] = sample[k][-num_time_steps:]
+        elif sample[k].shape[0] < num_time_steps:
+            sample[k] = np.pad(
+                sample[k],
+                (num_time_steps - sample[k].shape[0], 0),
+                mode="constant",
+                constant_values=0.0,
+            )
+    return sample
+
+
 # Supported crops and countries (from CY-Bench)
 DATASETS = {
     "maize": [
@@ -119,25 +335,15 @@ DATASETS = {
     ],
 }
 
-# Feature columns (simplified - can be extended)
-SOIL_PROPERTIES = ["awc", "bulk_density"]
-LOCATION_PROPERTIES = ["latitude", "longitude"]
-TIME_SERIES_INPUTS = {
-    "meteo": ["tmin", "tmax", "tavg", "prec", "cwb", "rad"],
-    "fpar": ["fpar"],
-    "ndvi": ["ndvi"],
-    "soil_moisture": ["ssm"],
-}
-
 
 class CYBenchYieldDataset(BaseCropDataset):
     """
     CY-Bench Crop Yield Forecasting Dataset.
     
     Simplified implementation that reads CY-Bench data directly from CSV files
-    without heavy dependencies on cybench packages.
+    without heavy dependencies on the original cybench package.
     
-    Dataset naming convention: "maize_DE" or "wheat_FR" or "maize_DE_FR" for multiple countries.
+    Dataset naming convention: "maize_DE" or "wheat_FR" for single country.
     
     Returns:
         __getitem__ returns (x_dict, y_scalar, extras_dict) where:
@@ -149,7 +355,6 @@ class CYBenchYieldDataset(BaseCropDataset):
     
     Args:
         dataset_name: Dataset name in format "crop_COUNTRY" (e.g., "maize_DE", "wheat_FR")
-                     or "crop_COUNTRY1_COUNTRY2" for multiple countries
         root_dir: Root directory containing CY-Bench data (required)
         split: Dataset split ('train', 'val', 'test') - temporal split by years
         train_years: List of years for training (if None, uses default split)
@@ -173,24 +378,29 @@ class CYBenchYieldDataset(BaseCropDataset):
         if not self.root_dir.exists():
             raise ValueError(f"Data directory not found: {root_dir}")
         
-        # Parse dataset name (e.g., "maize_DE" or "maize_DE_FR")
+        # Parse dataset name (e.g., "maize_DE")
         parts = dataset_name.split('_')
-        if len(parts) < 2:
-            raise ValueError(f"Invalid dataset name: {dataset_name}. Expected format: 'crop_COUNTRY'")
-        
+        if len(parts) != 2:
+            raise ValueError(
+                f"Invalid dataset name: {dataset_name}. "
+                f"Expected format: 'crop_COUNTRY' (multi-country combinations are not supported)."
+            )
+
         self.crop = parts[0]
-        self.countries = parts[1:]
-        
+        self.country = parts[1]
+        self.countries = [self.country]  # kept as list for compatibility with extras
+
         if self.crop not in DATASETS:
-            raise ValueError(f"Unsupported crop: {self.crop}. Must be one of {list(DATASETS.keys())}")
-        
-        # Validate countries
-        for country in self.countries:
-            if country not in DATASETS[self.crop]:
-                raise ValueError(
-                    f"Country {country} not available for {self.crop}. "
-                    f"Available countries: {DATASETS[self.crop]}"
-                )
+            raise ValueError(
+                f"Unsupported crop: {self.crop}. Must be one of {list(DATASETS.keys())}"
+            )
+
+        # Validate country
+        if self.country not in DATASETS[self.crop]:
+            raise ValueError(
+                f"Country {self.country} not available for {self.crop}. "
+                f"Available countries: {DATASETS[self.crop]}"
+            )
         
         # Load data
         self._df_y, self._dfs_x = self._load_data()
@@ -260,15 +470,18 @@ class CYBenchYieldDataset(BaseCropDataset):
                 self._dfs_x[x] = df_x
             # For n_levels == 1 (static data), keep as is (no year filtering needed)
         
-        # Cache properties
+        # Cache / preprocessing properties
         self._sequence_length = None
         self._num_features = None
         self._feature_names = None
+        self._max_season_window_length: Optional[int] = None
+        self._aggregate_time_series_to: Optional[str] = None
     
     def _load_data(self) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
         """Load data from CSV files."""
         df_y = pd.DataFrame()
         dfs_x = {}
+        df_crop_cal = None
         
         # Check if cybench-data subdirectory exists
         cybench_data_dir = self.root_dir / "cybench-data"
@@ -278,13 +491,14 @@ class CYBenchYieldDataset(BaseCropDataset):
             # Fallback to root_dir directly
             base_data_dir = self.root_dir
         
+        # Only a single country is supported; data is loaded from that directory.
         for country in self.countries:
             path_data_cn = base_data_dir / self.crop / country
-            
+
             if not path_data_cn.exists():
                 print(f"Warning: Data directory not found for {self.crop}/{country}, skipping...")
                 continue
-            
+
             # Load yield targets
             yield_file = path_data_cn / f"yield_{self.crop}_{country}.csv"
             if yield_file.exists():
@@ -295,17 +509,30 @@ class CYBenchYieldDataset(BaseCropDataset):
                 df_y_cn = df_y_cn[df_y_cn[KEY_TARGET] > 0.0]
                 df_y_cn.set_index([KEY_LOC, KEY_YEAR], inplace=True)
                 df_y = pd.concat([df_y, df_y_cn], axis=0)
-            
+
+            # Load crop calendar and compute crop season window (if available)
+            crop_cal_file = path_data_cn / f"crop_calendar_{self.crop}_{country}.csv"
+            if crop_cal_file.exists():
+                df_crop_cal_cn = pd.read_csv(crop_cal_file)
+                df_crop_cal_cn = compute_crop_season_window(
+                    df_crop_cal_cn,
+                    MIN_INPUT_YEAR,
+                    MAX_INPUT_YEAR,
+                )
+                # For now only single-country datasets are supported, so we can
+                # simply assign; if multi-country is added later, these should be concatenated.
+                df_crop_cal = df_crop_cal_cn
+
             # Load time series data
             for ts_name, ts_cols in TIME_SERIES_INPUTS.items():
                 ts_file = path_data_cn / f"{ts_name}_{self.crop}_{country}.csv"
                 if not ts_file.exists():
                     # File doesn't exist - skip silently (some features may be optional)
                     continue
-                
+
                 try:
                     df_ts = pd.read_csv(ts_file)
-                    
+
                     # Check if required columns exist
                     if KEY_LOC not in df_ts.columns:
                         print(f"Warning: Column '{KEY_LOC}' not found in {ts_file.name}, skipping...")
@@ -313,16 +540,16 @@ class CYBenchYieldDataset(BaseCropDataset):
                     if "date" not in df_ts.columns:
                         print(f"Warning: Column 'date' not found in {ts_file.name}, skipping...")
                         continue
-                    
+
                     df_ts["date"] = pd.to_datetime(df_ts["date"], format="%Y%m%d")
                     df_ts[KEY_YEAR] = df_ts["date"].dt.year
-                    
+
                     # Set index - only include columns that exist
                     index_cols = [KEY_LOC, KEY_YEAR, "date"]
                     available_cols = [col for col in index_cols + ts_cols if col in df_ts.columns]
                     df_ts = df_ts[available_cols]
                     df_ts.set_index(index_cols, inplace=True)
-                    
+
                     if ts_name not in dfs_x:
                         dfs_x[ts_name] = df_ts
                     else:
@@ -330,7 +557,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                 except Exception as e:
                     print(f"Warning: Error loading {ts_file.name}: {e}, skipping...")
                     continue
-            
+
             # Load static features (soil, location)
             soil_file = path_data_cn / f"soil_{self.crop}_{country}.csv"
             if soil_file.exists():
@@ -341,7 +568,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                     dfs_x["soil"] = df_soil
                 else:
                     dfs_x["soil"] = pd.concat([dfs_x["soil"], df_soil], axis=0)
-            
+
             location_file = path_data_cn / f"location_{self.crop}_{country}.csv"
             if location_file.exists():
                 df_location = pd.read_csv(location_file)
@@ -351,10 +578,118 @@ class CYBenchYieldDataset(BaseCropDataset):
                     dfs_x["location"] = df_location
                 else:
                     dfs_x["location"] = pd.concat([dfs_x["location"], df_location], axis=0)
-        
-        # Note: We don't call align_inputs_and_labels here because we want to load
-        # all data first, then align after filtering by split years
+
+        # If crop calendar is available, add crop season info to dfs_x so that
+        # align_inputs_and_labels will also require a valid crop-season entry.
+        if df_crop_cal is not None:
+            dfs_x[KEY_CROP_SEASON] = df_crop_cal.set_index([KEY_LOC, KEY_YEAR])
+
         return df_y, dfs_x
+
+    def preprocess_raw_data(
+        self,
+        aggregate_time_series_to: Optional[str] = "dekad",
+        max_season_window_length: Optional[int] = None,
+        trim_to_365: bool = True,
+    ) -> "CYBenchYieldDataset":
+        """
+        Apply CY-Bench style preprocessing to raw time series.
+
+        This performs:
+        - interpolation of daily time series onto a fixed crop-season window
+          (ending at the forecast cutoff date)
+        - optional aggregation to weekly or dekadal resolution
+        - optional trimming of the season window length to at most 365 days
+        - replacement of multiple time-series inputs with a single combined stream
+
+        After calling this method, temporal features returned by ``__getitem__``
+        will correspond to the truncated/aggregated crop-season window and
+        all sequences for a given resolution will have the same length.
+        """
+        if KEY_CROP_SEASON not in self._dfs_x:
+            raise ValueError(
+                "Cannot preprocess raw data because crop calendar / crop season "
+                "information is missing."
+            )
+
+        df_crop_season = self._dfs_x[KEY_CROP_SEASON].copy()
+        if "season_window_length" not in df_crop_season.columns or "cutoff_date" not in df_crop_season.columns:
+            raise ValueError(
+                "Crop season dataframe must contain 'season_window_length' and 'cutoff_date' columns."
+            )
+
+        # Determine maximum season-window length across all locations/years
+        season_lengths = df_crop_season["season_window_length"].astype(int)
+        if season_lengths.empty:
+            raise ValueError("Crop season dataframe is empty after alignment.")
+
+        max_len = int(season_lengths.max())
+        if max_season_window_length is not None:
+            max_len = min(max_len, int(max_season_window_length))
+        if trim_to_365:
+            max_len = min(max_len, 365)
+
+        self._max_season_window_length = max_len
+
+        # Collect time-series inputs and keep non-time-series inputs unchanged
+        ts_inputs: List[pd.DataFrame] = []
+        non_ts_dfs: Dict[str, pd.DataFrame] = {}
+
+        for name, df in self._dfs_x.items():
+            if df.empty:
+                continue
+
+            index_names = df.index.names
+            if index_names is None:
+                non_ts_dfs[name] = df
+                continue
+
+            # Temporal data indexed by (location, year, date)
+            if len(index_names) == 3 and "date" in index_names:
+                # Cast known time-series predictors to float
+                cols_to_cast = [c for c in df.columns if c in TIME_SERIES_PREDICTORS]
+                if cols_to_cast:
+                    df = df.astype({c: "float" for c in cols_to_cast})
+                ts_inputs.append(df)
+            else:
+                non_ts_dfs[name] = df
+
+        if not ts_inputs:
+            # Nothing to do
+            return self
+
+        # Interpolate daily time series to fixed-length crop-season window
+        df_ts = interpolate_time_series_data(
+            ts_inputs, df_crop_season, self._max_season_window_length
+        )
+
+        # Optional aggregation to weekly / dekadal resolution
+        if aggregate_time_series_to is not None:
+            if aggregate_time_series_to not in ["week", "dekad"]:
+                raise ValueError(
+                    f"Unsupported aggregation resolution: {aggregate_time_series_to}. "
+                    "Only 'week' and 'dekad' are supported."
+                )
+            # Ensure "date" is a column for aggregation
+            df_ts = df_ts.reset_index()
+            df_ts = aggregate_time_series_data(df_ts, aggregate_time_series_to)
+            # Restore MultiIndex (location, year, date)
+            df_ts = df_ts.set_index([KEY_LOC, KEY_YEAR, "date"]).sort_index()
+            self._aggregate_time_series_to = aggregate_time_series_to
+        else:
+            df_ts = df_ts.sort_index()
+            self._aggregate_time_series_to = None
+
+        # Replace raw time series inputs with combined time series
+        non_ts_dfs[KEY_COMBINED_TS] = df_ts
+        self._dfs_x = non_ts_dfs
+
+        # Reset cached properties so they reflect the preprocessed view
+        self._sequence_length = None
+        self._num_features = None
+        self._feature_names = None
+
+        return self
     
     def __len__(self) -> int:
         """Return the number of samples in the dataset."""
@@ -396,17 +731,17 @@ class CYBenchYieldDataset(BaseCropDataset):
         # Extract features (following CY-Bench's _get_feature_data approach)
         for x in self._dfs_x:
             df = self._dfs_x[x]
-            
+
             # Skip if empty
             if df.empty:
                 continue
-            
+
             index_names = df.index.names
             if index_names is None:
                 continue
-            
+
             n_levels = len(index_names)
-            
+
             # (1) Static data -- indexed only by location
             if n_levels == 1:
                 if loc_id not in df.index:
@@ -417,7 +752,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                     sample = {**static_data.to_dict(), **sample}
                 else:
                     sample = {**static_data.iloc[0].to_dict(), **sample}
-            
+
             # (2) Yearly data -- indexed by (location, year)
             elif n_levels == 2:
                 if (loc_id, year) not in df.index:
@@ -427,22 +762,67 @@ class CYBenchYieldDataset(BaseCropDataset):
                     sample = {**yearly_data.to_dict(), **sample}
                 else:
                     sample = {**yearly_data.iloc[0].to_dict(), **sample}
-            
+
             # (3) Temporal data -- indexed by (location, year, date)
             elif n_levels == 3:
                 try:
                     df_loc = df.xs((loc_id, year), drop_level=True)
                 except KeyError:
                     continue
-                
+
                 if len(df_loc) == 0:
                     continue
-                
-                # Extract temporal features as numpy arrays
-                for col in df_loc.columns:
-                    sample[col] = df_loc[col].values
-                    # Store dates for this feature
-                    sample[KEY_DATES][col] = df_loc.index.values
+
+                # Preprocessed / combined time series: apply optional trimming to fixed length
+                if x == KEY_COMBINED_TS and self._max_season_window_length is not None:
+                    ts_data = {
+                        col: df_loc[col].values
+                        for col in df_loc.columns
+                        if col in TIME_SERIES_PREDICTORS
+                    }
+                    if not ts_data:
+                        continue
+
+                    # Determine number of time steps after aggregation
+                    if self._aggregate_time_series_to is None:
+                        num_time_steps = self._max_season_window_length
+                    elif self._aggregate_time_series_to == "week":
+                        num_time_steps = int(
+                            np.ceil(self._max_season_window_length / 7.0)
+                        )
+                    else:  # "dekad"
+                        num_time_steps = int(
+                            np.ceil(self._max_season_window_length / 10.0)
+                        )
+
+                    ts_data = trim_time_series_data(
+                        ts_data, num_time_steps, list(ts_data.keys())
+                    )
+
+                    # Dates: mirror the same trimming / padding behaviour
+                    dates = df_loc.index.values
+                    if dates.shape[0] > num_time_steps:
+                        dates = dates[-num_time_steps:]
+                    elif dates.shape[0] < num_time_steps:
+                        if dates.shape[0] == 0:
+                            # If somehow no dates remain, create a dummy range
+                            dates = np.arange(num_time_steps)
+                        else:
+                            pad = np.full(
+                                shape=(num_time_steps - dates.shape[0],),
+                                fill_value=dates[0],
+                            )
+                            dates = np.concatenate([pad, dates])
+
+                    for col, values in ts_data.items():
+                        sample[col] = values
+                        sample[KEY_DATES][col] = dates
+                else:
+                    # Raw (un-preprocessed) temporal data: just expose as-is
+                    for col in df_loc.columns:
+                        sample[col] = df_loc[col].values
+                        # Store dates for this feature
+                        sample[KEY_DATES][col] = df_loc.index.values
         
         # Convert to tuple format for BaseCropDataset compatibility
         # Extract target and metadata

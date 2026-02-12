@@ -8,22 +8,19 @@ from cropbench.datasets import BreizhCropDataset
 
 
 def main():
-    # Initialize dataset (combines all regions: frh01+frh02=train, frh03=val, frh04=test)
-    print("Loading BreizhCrop dataset...")
-    dataset = BreizhCropDataset(level='L2A')
-    
-    print(f"Total dataset size: {len(dataset)}")
-    print(f"Train size: {len(dataset.train_dataset)}")
-    print(f"Val size: {len(dataset.val_dataset)}")
-    print(f"Test size: {len(dataset.test_dataset)}")
-    print(f"Sequence length: {dataset.sequence_length}")
-    print(f"Number of features: {dataset.num_features}")
-    print(f"Number of classes: {dataset.num_classes}")
-    
-    # Get splits
-    train_dataset = dataset.get_split('train')
-    val_dataset = dataset.get_split('val')
-    test_dataset = dataset.get_split('test')
+    # Initialize datasets for each split (frh01+frh02=train, frh03=val, frh04=test)
+    print("Loading BreizhCrop datasets...")
+    train_dataset = BreizhCropDataset(level='L2A', split='train')
+    val_dataset = BreizhCropDataset(level='L2A', split='val')
+    test_dataset = BreizhCropDataset(level='L2A', split='test')
+
+    # Use train split for reporting common properties
+    print(f"Train size: {len(train_dataset)}")
+    print(f"Val size: {len(val_dataset)}")
+    print(f"Test size: {len(test_dataset)}")
+    print(f"Sequence length: {train_dataset.sequence_length}")
+    print(f"Number of features: {train_dataset.num_features}")
+    print(f"Number of classes: {train_dataset.num_classes}")
     
     # Custom collate function
     def collate_fn(batch):
@@ -72,7 +69,7 @@ def main():
     
     # Get a single sample
     print("\nSingle sample:")
-    x, y, extras = dataset[0]
+    x, y, extras = train_dataset[0]
     print(f"Time series shape: {x.shape}")
     print(f"Label: {y.item()}")
     print(f"Extras: {extras}")

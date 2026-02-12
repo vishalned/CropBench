@@ -9,27 +9,30 @@ from cropbench.datasets import CYBenchYieldDataset
 
 
 def main():
-    # Initialize dataset - single country
-    print("Loading CY-Bench dataset (maize, Germany)...")
-    dataset_de = CYBenchYieldDataset("maize_DE", root_dir='/gpfs/work4/0/prjs1788/CropBench/data/cybench/', split='train')
-    
-    print(f"Dataset size: {len(dataset_de)}")
-    print(f"Sequence length: {dataset_de.sequence_length}")
-    print(f"Number of features: {dataset_de.num_features}")
-    print(f"Number of classes: {dataset_de.num_classes}")
-    print(f"Crop: {dataset_de.crop}")
-    print(f"Countries: {dataset_de.countries}")
-    print(f"Feature names: {dataset_de.feature_names[:10]}...")  # Show first 10
-    
-    # Get a single sample (returns tuple: x_dict, y, extras)
-    print("\nSingle sample (first sample):")
-    x_dict, y, extras = dataset_de[0]
-    print(f"Features dictionary keys: {list(x_dict.keys())}")
+    # ------------------------------------------------------------------
+    # 1) RAW DAILY DATA (no crop-season preprocessing)
+    # ------------------------------------------------------------------
+    print("Loading CY-Bench dataset (maize, Germany) with RAW daily time series...")
+    root_dir = "/gpfs/work4/0/prjs1788/CropBench/data/cybench/"
+    dataset_de_raw = CYBenchYieldDataset("maize_DE", root_dir=root_dir, split="train")
+
+    print(f"Raw dataset size: {len(dataset_de_raw)}")
+    print(f"Raw sequence length (max per-sample): {dataset_de_raw.sequence_length}")
+    print(f"Number of features: {dataset_de_raw.num_features}")
+    print(f"Number of classes: {dataset_de_raw.num_classes}")
+    print(f"Crop: {dataset_de_raw.crop}")
+    print(f"Countries: {dataset_de_raw.countries}")
+    print(f"Feature names: {dataset_de_raw.feature_names[:10]}...")  # Show first 10
+
+    # Get a single raw sample (returns tuple: x_dict, y, extras)
+    print("\nRaw single sample (first sample):")
+    x_dict_raw, y_raw, extras_raw = dataset_de_raw[0]
+    print(f"Features dictionary keys: {list(x_dict_raw.keys())}")
     
     # Separate static and temporal features
     static_features = []
     temporal_features = []
-    for key, value in x_dict.items():
+    for key, value in x_dict_raw.items():
         if isinstance(value, torch.Tensor):
             if value.dim() == 1 and len(value) > 1:
                 temporal_features.append(key)
@@ -38,21 +41,55 @@ def main():
         else:
             static_features.append(key)
     
-    print(f"Static features: {static_features}")
-    print(f"Temporal features: {temporal_features}")
-    for key in list(x_dict.keys())[:5]:  # Show first 5 features
-        value = x_dict[key]
+    print(f"Static features (raw): {static_features}")
+    print(f"Temporal features (raw): {temporal_features}")
+    for key in list(x_dict_raw.keys())[:5]:  # Show first 5 features
+        value = x_dict_raw[key]
         if isinstance(value, torch.Tensor):
             print(f"  {key}: shape {value.shape}, dtype {value.dtype}")
         else:
             print(f"  {key}: {value} (scalar)")
-    print(f"Yield: {y.item()}")
-    print(f"Location: {extras['location_id']}, Year: {extras['year']}")
-    
-    # Get different splits
-    train_dataset = dataset_de.get_split('train')
-    val_dataset = dataset_de.get_split('val')
-    test_dataset = dataset_de.get_split('test')
+    print(f"Yield (raw): {y_raw.item()}")
+    print(f"Location: {extras_raw['location_id']}, Year: {extras_raw['year']}")
+
+    # Show the length of one temporal feature before preprocessing
+    example_ts_key = next((k for k in temporal_features if isinstance(x_dict_raw[k], torch.Tensor)), None)
+    if example_ts_key is not None:
+        print(f"\nRaw temporal feature '{example_ts_key}' length: {len(x_dict_raw[example_ts_key])}")
+
+    # ------------------------------------------------------------------
+    # 2) PREPROCESSED DATA (crop-season window + dekadal aggregation)
+    # ------------------------------------------------------------------
+    print("\nApplying crop-season preprocessing with dekadal aggregation...")
+    dataset_de_proc = CYBenchYieldDataset("maize_DE", root_dir=root_dir, split="train")
+    dataset_de_proc.preprocess_raw_data(
+        aggregate_time_series_to="dekad",
+        max_season_window_length=None,  # infer from crop calendar
+        trim_to_365=True,
+    )
+
+    print(f"Preprocessed dataset size: {len(dataset_de_proc)}")
+    print(f"Preprocessed sequence length (max per-sample): {dataset_de_proc.sequence_length}")
+
+    x_dict_proc, y_proc, extras_proc = dataset_de_proc[0]
+    temporal_features_proc = [
+        k for k, v in x_dict_proc.items() if isinstance(v, torch.Tensor) and v.dim() == 1 and len(v) > 1
+    ]
+    print(f"Temporal features after preprocessing: {temporal_features_proc}")
+
+    if example_ts_key is not None and example_ts_key in x_dict_proc:
+        print(
+            f"Preprocessed temporal feature '{example_ts_key}' length: "
+            f"{len(x_dict_proc[example_ts_key])}"
+        )
+
+    # ------------------------------------------------------------------
+    # 3) Train/val/test splits and DataLoaders (using raw dataset here;
+    #    you can swap to `dataset_de_proc` if you want preprocessed data).
+    # ------------------------------------------------------------------
+    train_dataset = dataset_de_raw.get_split("train")
+    val_dataset = dataset_de_raw.get_split("val")
+    test_dataset = dataset_de_raw.get_split("test")
     
     print(f"\nTrain size: {len(train_dataset)}")
     print(f"Val size: {len(val_dataset)}")
@@ -177,14 +214,5 @@ def main():
         if batch_idx >= 2:  # Only show first 3 batches
             break
     
-    # Example with wheat
-    print("\n" + "="*60)
-    print("Loading CY-Bench dataset (wheat, France)...")
-    dataset_wheat = CYBenchYieldDataset("wheat_FR", root_dir='/gpfs/work4/0/prjs1788/CropBench/data/cybench/', split='train')
-    print(f"Dataset size: {len(dataset_wheat)}")
-    print(f"Crop: {dataset_wheat.crop}")
-    print(f"Countries: {dataset_wheat.countries}")
-
-
 if __name__ == "__main__":
     main()

@@ -50,8 +50,16 @@ root_dir/
 
 1. **Data Loading**:
    - Reads CSV files for each country
-   - Combines data from multiple countries if specified (e.g., `maize_DE_FR`)
-   - Sets multi-index: `(adm_id, year)` for yield, `(adm_id)` for static, `(adm_id, year, date)` for temporal
+   - (In this simplified wrapper, each dataset instance uses **one country only**, e.g. `maize_DE`)
+   - Sets indices as:
+     - **1-level index** (`(adm_id,)`): static data (soil, location)
+     - **2-level index** (`(adm_id, year)`): yearly data (yields, crop-season metadata)
+     - **3-level index** (`(adm_id, year, date)`): temporal time-series data (meteo, FPAR, NDVI, soil moisture)
+
+   Concretely:
+   - Yield targets: `df_y.index == (adm_id, year)`  → 2-level
+   - Soil / location: `df_soil.index == (adm_id,)`, `df_location.index == (adm_id,)` → 1-level
+   - Time series: `df_ts.index == (adm_id, year, date)` → 3-level
 
 2. **Data Alignment** (`align_inputs_and_labels`):
    - Filters yield data to only include `(location, year)` pairs that exist in **ALL** input dataframes
@@ -64,10 +72,42 @@ root_dir/
    - Filters both yield and temporal dataframes by split years
 
 4. **Feature Extraction** (`__getitem__`):
-   - **Static features** (1-level index): Extracted as scalar values per location
-   - **Yearly features** (2-level index): Extracted as scalar values per (location, year)
-   - **Temporal features** (3-level index): Extracted as numpy arrays (then converted to tensors)
-   - Handles missing data gracefully (skips if not available)
+   - Uses the index *level count* to decide how to interpret each dataframe:
+     - **1-level index (static)**: values keyed only by `adm_id` are read once per location and reused across years (e.g., soil, latitude/longitude).
+     - **2-level index (yearly)**: values keyed by `(adm_id, year)` are specific to a location-year pair (e.g., yields, season metadata).
+     - **3-level index (temporal)**: values keyed by `(adm_id, year, date)` are time series; each column is extracted as a NumPy array over the time axis for that `(adm_id, year)`.
+   - All scalar / 1D NumPy arrays are converted to PyTorch tensors for you.
+   - Handles missing data gracefully (skips if not available).
+
+5. **Optional Crop-Season Preprocessing** (`preprocess_raw_data`):
+   - By default, temporal features are exposed as **raw daily (or native) time series**, e.g. ~365 daily steps for meteo and soil moisture.
+   - Calling `preprocess_raw_data` on a dataset instance:
+     - Uses the crop calendar (`crop_calendar_*.csv`) to compute a **season window** defined by:
+       - `sos_date` (start of season), `eos_date` (end of season),
+       - `cutoff_date` (forecast date, e.g. "middle-of-season"),
+       - `season_window_length` (in days, including spin-up).
+     - Interpolates all temporal indicators so that each `(adm_id, year)` has a **fixed-length window** ending at `cutoff_date`.
+     - Optionally aggregates to **weekly** (`"week"`) or **dekadal** (`"dekad"`) resolution.
+     - Optionally trims the window to at most 365 days.
+     - Replaces the raw per-source time series (`meteo`, `fpar`, `ndvi`, `soil_moisture`) with a single combined time series under an internal key, while keeping:
+       - Static (1-level) and yearly (2-level) data unchanged.
+
+   Example (for maize in Germany):
+   ```python
+   from cropbench.datasets import CYBenchYieldDataset
+
+   ds_raw = CYBenchYieldDataset("maize_DE", root_dir="/path/to/cybench", split="train")
+   print("Raw sequence length (max):", ds_raw.sequence_length)  # ~365 daily steps
+
+   ds_proc = CYBenchYieldDataset("maize_DE", root_dir="/path/to/cybench", split="train")
+   ds_proc.preprocess_raw_data(
+       aggregate_time_series_to="dekad",  # or "week", or None for daily
+       max_season_window_length=None,     # infer from crop calendar
+       trim_to_365=True,                  # enforce <= 365 days
+   )
+   print("Preprocessed sequence length (max):", ds_proc.sequence_length)
+   ```
+   - After preprocessing, **all temporal features share the same sequence length** (after interpolation + aggregation + trimming), which is what `sequence_length` exposes.
 
 ### Output Format
 
@@ -89,18 +129,13 @@ Returns tuple: `(x_dict, y, extras)`
 
 **Example**:
 ```python
-x_dict = {
-    'awc': tensor(16.5130),
-    'tmin': tensor([-5.9890, -14.0000, ...]),  # shape: (365,)
-    'fpar': tensor([0.0000, 6.1431, ...]),     # shape: (36,)
-    ...
-}
-y = tensor(8.9900)
-extras = {
-    'location_id': 'DE111',
-    'year': 2005,
-    'dates': {'tmin': array([...]), 'fpar': array([...]), ...}
-}
+# Example for maize_DE (raw daily data)
+ds = CYBenchYieldDataset("maize_DE", root_dir="/path/to/cybench", split="train")
+x_dict, y, extras = ds[0]
+
+print(type(x_dict["tmin"]), x_dict["tmin"].shape)  # e.g. torch.Size([365])
+print(type(y), y.shape)                            # scalar tensor
+print(extras["location_id"], extras["year"])
 ```
 
 ---
