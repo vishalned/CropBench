@@ -183,10 +183,3 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
     @property
     def num_features(self) -> int:
         return self._F
-
-
-__all__ = [
-    "PhenologyTimeSeriesConfig",
-    "PhenologyTimeSeriesDataset",
-]
-
