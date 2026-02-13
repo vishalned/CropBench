@@ -136,6 +136,8 @@ class YieldMappingDataset(BaseCropDataset):
         self._N, self._T, self._F = self._X.shape
 
         # Store any additional metadata arrays from the npz (coord_id, FID, etc.)
+        # Note: this may include 1D per-sample arrays (length N) as well as
+        # global metadata such as `feature_names` (length F).
         self._npz_metadata: Dict[str, np.ndarray] = {
             k: v for k, v in npz.items() if k != "X"
         }
@@ -192,9 +194,15 @@ class YieldMappingDataset(BaseCropDataset):
                 continue
             extras[col] = row[col]
 
-        # Add any npz 1D metadata arrays (e.g. coord_id, FID, harvest_year, crop)
+        # Add any npz metadata arrays:
+        #   - 1D per-sample arrays (e.g. coord_id, FID, harvest_year, crop,
+        #     seq_length) are indexed by `idx`
+        #   - global arrays such as `feature_names` are attached as-is
         for key, arr in self._npz_metadata.items():
-            if arr.ndim == 1 and len(arr) == self._N:
+            if key == "feature_names":
+                # Global 1D array of length F
+                extras[key] = list(arr)
+            elif arr.ndim == 1 and len(arr) == self._N:
                 value = arr[idx]
                 # Convert NumPy scalar types to Python scalars, leave plain strings as-is
                 if isinstance(value, np.generic):

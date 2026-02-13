@@ -48,6 +48,12 @@ def main():
         if key in extras:
             print(f"    {key}: {extras[key]}")
 
+    # If feature names are stored in the NPZ (as a 1D array), print them
+    feature_names = extras.get("feature_names")
+    if feature_names is not None:
+        print("\n  Feature names (in channel order):")
+        print(f"    {list(feature_names)}")
+
     # Custom collate function for (x, y, extras)
     def collate_fn(batch):
         """Batch pixel-level yield mapping samples."""

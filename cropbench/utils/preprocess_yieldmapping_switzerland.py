@@ -358,6 +358,7 @@ def build_yieldmapping_npz(
         harvest_year=year_arr,
         crop=crop_arr,
         seq_length=seq_len_np,
+        feature_names=np.array(feature_cols, dtype=object),
     )
     print(f"Wrote npz to: {output_npz}")
 
