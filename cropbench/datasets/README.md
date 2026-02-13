@@ -140,6 +140,129 @@ print(extras["location_id"], extras["year"])
 
 ---
 
+## Swiss Yield Mapping Dataset (Perich et al.)
+
+### Raw Data and Preprocessing
+
+**Source**: External repo `external_code/Data_Code_Yieldmapping_MS` from:
+
+> Perich et al. (2022), "Pixel-based yield mapping and prediction from Sentinel-2
+> using spectral indices and neural networks".
+
+The upstream pipeline:
+
+- `01_Preprocess_data/01_Setup_Data.py`:
+  - Reads `*_covariates_tot.csv`, `*_yield_tot.csv`, `*_meteo_tot.csv` from
+    `cloudy_data`.
+  - Produces cloud-filtered `cloud_free` versions (S2 SCL classes 4, 5, 6).
+- `02_Split_Datasets_TrainTest.py`:
+  - For each year (2017–2021), creates 80/20 train/test splits on **pixels**
+    (`coord_id`), stratified by field (`FID`).
+- `03_Make_Datasets.py`:
+  - Uses those splits to write per-year, per-crop `*_covariates_train/test.csv`
+    and `*_yield_train/test.csv` in `cloud_free/yearly_train_test_sets`.
+- `14_make_tot_yearly_datasets.py`:
+  - Concatenates the per-year train and test covariates/yields into
+    `cloud_free/yearly_train_test_sets/combined/{year}_{crop}_covariates_tot.csv`
+    and `{year}_{crop}_yield_tot.csv`.
+
+The CropBench preprocessing script:
+
+- `cropbench/utils/preprocess_yieldmapping_switzerland.py`:
+  - Reads the **cloud-free yearly combined** CSVs from:
+    `external_code/Data_Code_Yieldmapping_MS/cloud_free/yearly_train_test_sets/combined`.
+  - Concatenates all years 2017–2021 for a given crop (`ww` or `cereals`).
+  - Groups by `coord_id` (pixel) and sorts by `date`.
+  - Selects feature columns:
+    - Sentinel-2 bands: `B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12`.
+    - Optionally additional meteo channels if `--include-weather` is set.
+  - Computes per-pixel sequence lengths (number of usable S2 scenes in the
+    season) and pads to a global maximum `T_max` across all years (e.g. 41 for
+    WW).
+  - Writes:
+    - `data/yieldmapping_ww_timeseries.npz` / `data/yieldmapping_cereals_timeseries.npz`
+      with `X: (N, T_max, F)` and metadata arrays.
+    - `data/yieldmapping_ww_targets.csv` / `data/yieldmapping_cereals_targets.csv`
+      with one row per pixel-year.
+
+### Modalities and Sample Definition
+
+- **Spatial unit**: Pixel (`coord_id`), with coordinates `x_coord, y_coord`.
+- **Field grouping**: `FID` (e.g. `2019_P24`) groups pixels into fields, but
+  training is done at pixel level.
+- **Temporal coverage**:
+  - Only the **growing season** is kept (e.g. roughly March–July), not the full
+    calendar year.
+  - After cloud filtering, each pixel has ~8–11 usable S2 scenes per year;
+    across all years, the global `T_max` is 41 in the NPZ.
+- **Features per timestep**:
+  - Sentinel-2 L2A reflectance bands: `B02, B03, B04, B05, B06, B07, B08,
+    B8A, B11, B12`.
+  - Optionally aggregated meteorological features (e.g. `cum_rain`,
+    `avg_temp`) if included in preprocessing.
+
+### Dataset Class Processing
+
+The `YieldMappingDataset` is a thin wrapper around the NPZ/CSV pair:
+
+1. **Data loading**:
+   - Loads `X` from the NPZ as a float32 tensor of shape `(N, T_max, F)`.
+   - Stores any additional 1D arrays (e.g. `coord_id`, `FID`, `harvest_year`,
+     `crop`, `seq_length`) and exposes them through `extras`.
+   - Loads the targets CSV and extracts the `yield` column as a regression
+     target.
+
+2. **Sample semantics**:
+   - One sample = one **pixel-year** (`coord_id`, `harvest_year`).
+   - `x` returned by `__getitem__` has shape `(T_max, F)` and is **padded** in
+     time; the per-sample actual sequence length is:
+     - `extras["seq_length"]` when present in the NPZ.
+
+3. **Splits**:
+   - The provided NPZ/CSV contain **all years pooled together**.
+   - Train/val/test splits are left to the user (e.g., by filtering on
+     `harvest_year` and/or random splits over pixels).
+   - To mimic the upstream per-year RNN experiments, you can:
+     - Filter to a single year (e.g. 2017) and then create your own 80/20
+       pixel-level split (stratified by `FID` if desired).
+
+4. **Output format**:
+   - `__getitem__(idx)` returns `(x, y, extras)`:
+     - `x`: `(T_max, F)` time-series tensor (padded).
+     - `y`: scalar tensor (float32 yield).
+     - `extras`: dictionary with pixel/year metadata and any NPZ metadata
+       arrays (e.g. `coord_id`, `FID`, `harvest_year`, `crop`, `seq_length`).
+
+### Example
+
+```python
+from cropbench.datasets import YieldMappingConfig, YieldMappingDataset
+
+cfg = YieldMappingConfig(
+    npz_path="data/yieldmapping_ww_timeseries.npz",
+    targets_csv_path="data/yieldmapping_ww_targets.csv",
+    target_column="yield",
+)
+ds = YieldMappingDataset(cfg)
+
+print("N, T, F:", len(ds), ds.sequence_length, ds.num_features)
+
+x, y, extras = ds[0]
+print("x shape:", x.shape)              # (T_max, F)
+print("y:", y.item())                  # scalar yield
+print("coord_id:", extras["coord_id"])
+print("year:", extras["harvest_year"])
+print("seq_length (if available):", extras.get("seq_length"))
+```
+
+This representation is suitable for RNNs, 1D CNNs, or Transformers:
+
+- Use `ds.sequence_length` as the **padded length**.
+- Use `extras["seq_length"]` (if present) to build attention masks and ignore
+  padded positions in variable-length models.
+
+---
+
 ## BreizhCrop Classification Dataset
 
 ### Raw Data Format

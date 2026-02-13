@@ -10,6 +10,10 @@ from .phenology_timeseries import (
     PhenologyTimeSeriesConfig,
     PhenologyTimeSeriesDataset,
 )
+from .yieldmapping_switzerland import (
+    YieldMappingConfig,
+    YieldMappingDataset,
+)
 
 __all__ = [
     "BaseCropDataset",
@@ -18,5 +22,7 @@ __all__ = [
     "CYBenchYieldDataset",
     "PhenologyTimeSeriesConfig",
     "PhenologyTimeSeriesDataset",
+    "YieldMappingConfig",
+    "YieldMappingDataset",
 ]
 
