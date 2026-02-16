@@ -1,0 +1,9 @@
+name: rf
+
+task: regression        # "regression" or "classification"
+
+# RandomForest hyperparameters (sklearn)
+n_estimators: 200
+max_depth: null
+random_state: 0
+

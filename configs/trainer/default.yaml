@@ -1,0 +1,8 @@
+max_epochs: 50
+accelerator: auto
+devices: 1
+precision: 32
+
+
+# Early stopping / checkpointing can be added later via callbacks.
+

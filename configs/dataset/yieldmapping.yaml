@@ -1,0 +1,16 @@
+name: yieldmapping
+
+npz_path: data/yieldmapping_X.npz
+targets_csv_path: data/yieldmapping_targets.csv
+target_column: yield
+
+# For YieldMappingDataset, sequences are padded to T but actual lengths
+# vary per-sample and are exposed via extras["seq_length"].
+use_seq_length: true
+
+# Simple random split ratios for train/val/test
+split:
+  train_frac: 0.7
+  val_frac: 0.15
+  test_frac: 0.15
+

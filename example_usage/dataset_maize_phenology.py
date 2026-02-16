@@ -26,6 +26,8 @@ def main():
         meteo_npz_path="data/maize_de_meteo.npz",
         phenology_csv_path="data/maize_de_phenology.csv",
         target_column="target_doy",
+        # aggregate=None,         # default: keep daily resolution
+        # aggregate="week",       # optional: aggregate to weekly means
     )
 
     print("Loading maize phenology dataset (PEP725 maize_DE + OpenMeteo)...")

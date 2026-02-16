@@ -1,0 +1,14 @@
+name: lstm
+
+task: regression        # "regression" or "classification"
+
+# Backbone hyperparameters
+hidden_size: 64
+num_layers: 2
+bidirectional: false
+pool: last              # "last" or "mean"
+
+# Optimization
+lr: 1e-3
+weight_decay: 0.0
+

@@ -1,0 +1,17 @@
+defaults:
+  - dataset: breizhcrop
+  - model: lstm
+  - trainer: default
+  - override hydra/job_logging: custom
+  - _self_
+
+seed: 42
+
+# Global options
+normalize: true        # Use TimeSeriesFeatureNormalizer + NormalizedDataset
+num_workers: 4
+batch_size: 32
+
+# Logging level for job logs (INFO, DEBUG, WARNING, etc.)
+log_level: DEBUG
+

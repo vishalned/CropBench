@@ -1,0 +1,15 @@
+name: transformer
+
+task: regression        # "regression" or "classification"
+
+# Backbone hyperparameters
+d_model: 64
+nhead: 4
+num_encoder_layers: 2
+dim_feedforward: 128
+dropout: 0.1
+
+# Optimization
+lr: 1e-3
+weight_decay: 0.0
+

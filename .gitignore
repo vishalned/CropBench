@@ -13,3 +13,6 @@ external_code/
 *.out*
 slurm_tmp.sh*
 .cursor/
+.pytest_cache/
+outputs/
+slurm_logs/

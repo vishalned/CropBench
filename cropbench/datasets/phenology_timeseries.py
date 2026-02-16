@@ -54,11 +54,17 @@ class PhenologyTimeSeriesConfig:
     target_column:
         Name of the column in the CSV that contains the target value
         (e.g. DOY of a phenological stage).
+
+    aggregate:
+        Optional temporal aggregation applied *after* loading ``X``:
+        - ``None`` (default): no aggregation, keep original time resolution.
+        - ``"week"`` / ``"weekly"``: aggregate consecutive 7-step windows by mean.
     """
 
     meteo_npz_path: str
     phenology_csv_path: str
     target_column: str = "target_doy"
+    aggregate: Optional[str] = None
 
 
 class PhenologyTimeSeriesDataset(BaseCropDataset):
@@ -98,6 +104,18 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         self._X = torch.as_tensor(X, dtype=torch.float32)
         self._N, self._T, self._F = self._X.shape
 
+        # Optional aggregation (e.g. weekly means) to make sequences shorter.
+        # This is a light-weight, generic aggregation that assumes uniform steps.
+        if config.aggregate is not None:
+            agg = str(config.aggregate).lower().strip()
+            if agg in {"week", "weekly"}:
+                self._X = self._aggregate_weekly_mean(self._X)
+                self._N, self._T, self._F = self._X.shape
+            else:
+                raise ValueError(
+                    f"Unsupported aggregate='{config.aggregate}'. Supported: None, 'week'."
+                )
+
         # Store any additional metadata arrays from the npz (field_id, year, etc.)
         self._npz_metadata: Dict[str, np.ndarray] = {
             k: v for k, v in npz.items() if k != "X"
@@ -132,6 +150,36 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
 
         # For regression we conventionally say "1 class" so generic code works
         self._num_classes: Optional[int] = 1
+
+    @staticmethod
+    def _aggregate_weekly_mean(X: torch.Tensor) -> torch.Tensor:
+        """
+        Aggregate (N, T, F) into weekly means -> (N, ceil(T/7), F).
+
+        Uses mean pooling over consecutive 7-step windows. If the final window
+        has fewer than 7 steps, it is aggregated by mean over the remaining steps
+        (no zero-padding).
+        """
+        if X.dim() != 3:
+            raise ValueError(f"Expected X to be (N, T, F), got shape {tuple(X.shape)}")
+        N, T, Fdim = X.shape
+        if T == 0:
+            return X
+
+        n_full = T // 7
+        rem = T % 7
+
+        parts = []
+        if n_full > 0:
+            full = X[:, : n_full * 7, :].reshape(N, n_full, 7, Fdim).mean(dim=2)
+            parts.append(full)
+        if rem > 0:
+            last = X[:, n_full * 7 :, :].mean(dim=1, keepdim=True)
+            parts.append(last)
+
+        if len(parts) == 1:
+            return parts[0]
+        return torch.cat(parts, dim=1)
 
     # ------------------------------------------------------------------
     # BaseCropDataset interface
