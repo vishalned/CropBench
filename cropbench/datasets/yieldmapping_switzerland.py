@@ -23,20 +23,19 @@ from the external repo into:
 
 1) A NumPy ``.npz`` file with:
 
-   - ``X``: float32 array of shape **(N, T, F)**:
+   - ``X``: object array of length ``N``, where each element is a float32 array
+     of shape **(T_i, F)** (variable-length sequences, no padding):
      - ``N``: number of pixel-year samples
-     - ``T``: **padded** sequence length (maximum number of usable S2 scenes
-       across all samples / years, e.g. 41 for WW in 2017–2021)
+     - ``T_i``: variable sequence length per sample (actual number of S2 scenes)
      - ``F``: number of features per time step (e.g. 10 S2 bands, optionally
        including weather channels if chosen in preprocessing)
+   - ``dates``: object array of length ``N``, where each element is an int64 array
+     of shape **(T_i,)** with dates in YYYYMMDD format
    - Optional extra 1D arrays of length ``N`` such as:
      - ``coord_id`` (str)
      - ``FID`` (field id, e.g. ``2019_P24``)
      - ``harvest_year`` (int)
      - ``crop`` (e.g. ``"ww"`` or ``"cereals"``)
-     - ``seq_length`` (int): **actual** number of valid time steps per sample
-       before padding. If present, you can use this in models to mask out
-       padded time steps beyond ``seq_length[i]``.
 
 2) A CSV file with ``N`` rows containing yield targets and metadata:
 
@@ -49,15 +48,15 @@ What the dataset returns
 
 Each ``__getitem__`` call returns:
 
-- ``x``: ``torch.FloatTensor`` of shape **(T, F)** – full padded time series
-  for that pixel-year. Note that **T is the global padded length**, not the
-  per-sample actual length.
+- ``x``: ``torch.FloatTensor`` of shape **(F, T_i)** – variable-length time series
+  for that pixel-year (time is the last axis, following CropBench convention).
+  Note that **T_i varies per sample** (no padding).
 - ``y``: scalar ``torch.FloatTensor`` – yield (regression target).
 - ``extras``: ``dict`` with metadata for that sample, including:
   - all non-target columns from the CSV (e.g. ``coord_id``, ``FID``,
     ``harvest_year``, ``crop``),
-  - plus any 1D arrays in the NPZ (e.g. ``seq_length``), which you can use
-    for masking in RNNs / Transformers.
+  - ``dates``: ``torch.LongTensor`` of shape **(T_i,)** with dates in YYYYMMDD format
+  - plus any other 1D arrays in the NPZ
 """
 
 from __future__ import annotations
@@ -82,7 +81,8 @@ class YieldMappingConfig:
     ----------
     npz_path:
         Path to a ``.npz`` file containing:
-            - ``X``: 3D array with shape (N, T, F)
+            - ``X``: object array of length N, where each element is a (T_i, F) array
+            - ``dates``: object array of length N, where each element is a (T_i,) array
             - optional extra 1D arrays of length N (e.g. coord_id, FID, harvest_year)
 
     targets_csv_path:
@@ -122,24 +122,49 @@ class YieldMappingDataset(BaseCropDataset):
         npz = np.load(npz_path, allow_pickle=True)
         if "X" not in npz:
             raise KeyError(
-                f"Yieldmapping npz file '{npz_path}' must contain an array 'X' "
-                f"with shape (N, T, F)."
+                f"Yieldmapping npz file '{npz_path}' must contain an object array 'X' "
+                f"where each element is a (T_i, F) array (variable-length sequences)."
             )
 
         X = npz["X"]
-        if X.ndim != 3:
+        if X.dtype != object:
             raise ValueError(
-                f"Expected X to have shape (N, T, F), got array with shape {X.shape}"
+                f"Expected X to be an object array (variable-length sequences), "
+                f"got dtype {X.dtype}. Please regenerate the NPZ file with the updated preprocessing."
             )
+        
+        self._N = len(X)
+        if self._N == 0:
+            raise ValueError("X array is empty")
+        
+        # Infer F from first sample
+        first_sample = X[0]
+        if first_sample.ndim != 2:
+            raise ValueError(
+                f"Expected each X[i] to have shape (T_i, F), got shape {first_sample.shape}"
+            )
+        self._F = first_sample.shape[1]
+        
+        # Store as list of numpy arrays (will convert to tensors in __getitem__)
+        self._X = X
 
-        self._X = torch.as_tensor(X, dtype=torch.float32)
-        self._N, self._T, self._F = self._X.shape
-
+        # Store dates array (object array of variable-length date arrays)
+        if "dates" not in npz:
+            raise KeyError(
+                f"NPZ file '{npz_path}' must contain a 'dates' array. "
+                "Please regenerate the NPZ file with the updated preprocessing."
+            )
+        self._dates = npz["dates"]
+        if len(self._dates) != self._N:
+            raise ValueError(
+                f"Mismatch: X has {self._N} samples but dates has {len(self._dates)}"
+            )
+        
         # Store any additional metadata arrays from the npz (coord_id, FID, etc.)
         # Note: this may include 1D per-sample arrays (length N) as well as
         # global metadata such as `feature_names` (length F).
         self._npz_metadata: Dict[str, np.ndarray] = {
-            k: v for k, v in npz.items() if k != "X"
+            k: v for k, v in npz.items() if k not in ["X", "dates"]
         }
 
         # ------------------------------------------------------------------
@@ -183,7 +208,13 @@ class YieldMappingDataset(BaseCropDataset):
         if idx < 0 or idx >= self._N:
             raise IndexError(f"Index {idx} out of range for dataset of size {self._N}")
 
-        x = self._X[idx]  # (T, F)
+        # Get variable-length sequence: (T_i, F)
+        x_np = self._X[idx]
+        T_i = x_np.shape[0]
+        
+        # Transpose to (F, T_i) to match time-last convention
+        x = torch.from_numpy(x_np.T).float()  # (F, T_i)
+        
         y = self._y[idx]  # scalar
 
         # Build extras from CSV (all columns except the target)
@@ -194,9 +225,17 @@ class YieldMappingDataset(BaseCropDataset):
                 continue
             extras[col] = row[col]
 
+        # Add dates
+        dates_np = self._dates[idx]
+        if len(dates_np) != T_i:
+            raise ValueError(
+                f"Mismatch: sample {idx} has {T_i} timesteps but {len(dates_np)} dates"
+            )
+        extras["dates"] = torch.from_numpy(dates_np).long()  # (T_i,)
+
         # Add any npz metadata arrays:
-        #   - 1D per-sample arrays (e.g. coord_id, FID, harvest_year, crop,
-        #     seq_length) are indexed by `idx`
+        #   - 1D per-sample arrays (e.g. coord_id, FID, harvest_year, crop)
+        #     are indexed by `idx`
         #   - global arrays such as `feature_names` are attached as-is
         for key, arr in self._npz_metadata.items():
             if key == "feature_names":
@@ -223,13 +262,18 @@ class YieldMappingDataset(BaseCropDataset):
     @property
     def sequence_length(self) -> int:
         """
-        Returns the **padded** sequence length ``T`` of ``X``.
+        Returns the **maximum** sequence length across all samples.
 
-        If you need the **per-sample actual length**, check
-        ``extras['seq_length']`` (when available in the NPZ) for each sample
-        and mask out positions ``t >= seq_length`` in your model.
+        Note: sequences are variable-length (no padding). Each sample has its
+        own actual length accessible via ``x.shape[-1]`` or ``len(extras['dates'])``.
         """
-        return self._T
+        if not hasattr(self, '_max_seq_length'):
+            # Compute max length on first access (iterate through all samples)
+            max_len = 0
+            for i in range(self._N):
+                max_len = max(max_len, self._X[i].shape[0])
+            self._max_seq_length = max_len
+        return self._max_seq_length
 
     @property
     def num_features(self) -> int:
