@@ -16,6 +16,7 @@ import torch
 import torchvision.transforms as transforms
 
 from .base import BaseCropDataset
+from .processing import SpatialFlatteningDataset, TemporalAggregationDataset
 
 # Band indices
 BANDS = {
@@ -97,9 +98,12 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     Returns:
         __getitem__ returns (x_dict, y_map, extras_dict) where:
         - x_dict: Dictionary with keys 's1', 's2', 'planet', each containing 
-                 tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps
+                 tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps.
+                 Time is on the last axis. Raw temporal sequences (no padding).
         - y_map: Crop type label map as tensor of shape (H, W) with integer labels (0-3)
-        - extras_dict: Dictionary with 'location_id' key
+        - extras_dict: Dictionary with 'location_id' and 'dates' keys.
+                       'dates' is a dict mapping modality keys ('s1', 's2', 'planet') to
+                       1D tensors of YYYYMMDD integers matching each modality's time dimension.
     
     Supported countries:
         - 'ghana' (or 'official')
@@ -189,8 +193,14 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         # Load label
         y = self._get_label(loc_id)
         
-        # Return extras dict with location_id
-        extras = {'location_id': location_id}
+        # Metadata / dates
+        dates = self.get_metadata(idx)
+        
+        # Return extras dict with location_id and dates (for temporal wrappers)
+        extras = {
+            'location_id': location_id,
+            'dates': dates,
+        }
         return x, y, extras
     
     def _get_input(self, loc_id: str) -> Dict[str, torch.Tensor]:
@@ -336,244 +346,5 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         return self._normalize
 
 
-class AfricaSpatialFlatteningDataset(torch.utils.data.Dataset):
-    """
-    Wrapper over AfricaCropTypeMappingDataset that flattens the spatial dimensions.
-
-    - Base dataset returns a spatial patch per index: (x_dict, y_map, extras)
-      where x_dict[k] has shape (C, H, W, T) and y_map has shape (H, W).
-    - This wrapper redefines the index space so that each __getitem__ returns
-      a **single pixel** (one location in H×W), suitable for models that
-      operate on per-pixel time series.
-
-    The returned sample is:
-        x_pixel_dict: dict[key -> Tensor of shape (C, T)]
-        y_pixel:      scalar label for that pixel
-        extras_pixel: extras dict augmented with:
-                      - 'sample_index': index in the base dataset
-                      - 'row', 'col':  pixel coordinates within the patch
-    """
-
-    def __init__(self, base_dataset: AfricaCropTypeMappingDataset):
-        self.base_dataset = base_dataset
-
-        # Inspect first sample to infer spatial dimensions
-        x0, y0, _ = self.base_dataset[0]
-        if not isinstance(x0, dict):
-            raise TypeError(
-                "AfricaSpatialFlatteningDataset expects base_dataset[idx] "
-                "to return (x_dict, y, extras) with x_dict a dict."
-            )
-
-        first_tensor = next(iter(x0.values()))
-        if first_tensor.ndim != 4:
-            raise ValueError(
-                "Expected tensors in x_dict to have shape (C, H, W, T). "
-                f"Got tensor with shape {tuple(first_tensor.shape)}."
-            )
-
-        _, H, W, _ = first_tensor.shape
-        self._height = int(H)
-        self._width = int(W)
-        self._pixels_per_sample = self._height * self._width
-
-    def __len__(self) -> int:
-        return len(self.base_dataset) * self._pixels_per_sample
-
-    def _unravel_index(self, flat_idx: int) -> Tuple[int, int, int]:
-        """
-        Map a flattened pixel index to (sample_index, row, col).
-        """
-        sample_index = flat_idx // self._pixels_per_sample
-        pixel_index = flat_idx % self._pixels_per_sample
-        row = pixel_index // self._width
-        col = pixel_index % self._width
-        return int(sample_index), int(row), int(col)
-
-    def __getitem__(self, idx: int):
-        sample_index, row, col = self._unravel_index(idx)
-
-        x_dict, y_map, extras = self.base_dataset[sample_index]
-
-        # Extract per-pixel time series for each modality:
-        # (C, H, W, T) -> (C, T) by selecting [ :, row, col, : ]
-        x_pixel: Dict[str, torch.Tensor] = {}
-        for key, tensor in x_dict.items():
-            if tensor.ndim != 4:
-                raise ValueError(
-                    "AfricaSpatialFlatteningDataset expects tensors in x_dict "
-                    f"to have shape (C, H, W, T). Got shape {tuple(tensor.shape)} for key '{key}'."
-                )
-            x_pixel[key] = tensor[:, row, col, :]
-
-        y_pixel = y_map[row, col]
-
-        extras_pixel = dict(extras)
-        extras_pixel.update(
-            {
-                "sample_index": int(sample_index),
-                "row": int(row),
-                "col": int(col),
-            }
-        )
-
-        return x_pixel, y_pixel, extras_pixel
-
-
-class AfricaTemporalAggregationDataset(torch.utils.data.Dataset):
-    """
-    Wrapper over AfricaCropTypeMappingDataset that aggregates the temporal axis
-    using date metadata.
-
-    This wrapper **redefines the data content** while keeping the index space
-    the same as the base dataset:
-
-        base[idx] -> (x_dict, y_map, extras)
-        aggregated[idx] -> (x_agg_dict, y_map, extras)
-
-    Each tensor in x_dict with shape (C, H, W, T) is transformed to
-    (C, H, W, B) where B is the number of time buckets determined by `freq`:
-
-    - freq='weekly'   -> 52 buckets (approx. 1 per week)
-    - freq='biweekly' -> 26 buckets (approx. 2 weeks per bucket)
-    - freq='monthly'  -> 12 buckets (calendar months)
-    - freq='dekad'    -> 36 buckets (10-day periods)
-    """
-
-    def __init__(
-        self,
-        base_dataset: AfricaCropTypeMappingDataset,
-        freq: str = "weekly",
-    ):
-        if freq not in {"weekly", "biweekly", "monthly", "dekad"}:
-            raise ValueError(
-                f"freq must be one of 'weekly', 'biweekly', 'monthly', 'dekad', got {freq!r}"
-            )
-        self.base_dataset = base_dataset
-        self.freq = freq
-
-    def __len__(self) -> int:
-        return len(self.base_dataset)
-
-    # ------------------------------------------------------------------
-    # Time bucketing helpers
-    # ------------------------------------------------------------------
-    def _compute_buckets(self, dates: torch.Tensor) -> Tuple[np.ndarray, int]:
-        """
-        Compute bucket indices and number of buckets for a 1D dates tensor.
-
-        Dates are integers in YYYYMMDD format (e.g., 20200115).
-        """
-        dates_np = dates.cpu().numpy().astype(np.int64)
-        years = dates_np // 10000
-        months = (dates_np % 10000) // 100
-        days = dates_np % 100
-
-        if self.freq == "monthly":
-            # Simple calendar-month bucketing: 0..11
-            bucket_indices = (months - 1).astype(np.int64)
-            num_buckets = 12
-        else:
-            # Convert to day-of-year (0..365) using numpy datetime
-            date_strs = [
-                f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
-                for y, m, d in zip(years, months, days)
-            ]
-            dates_array = np.array(date_strs, dtype="datetime64[D]")
-            # Use year of first date as reference
-            year0 = int(str(dates_array[0])[:4])
-            year_start = np.datetime64(f"{year0:04d}-01-01")
-            day_of_year = (dates_array - year_start).astype("timedelta64[D]").astype(int)
-
-            if self.freq == "weekly":
-                width = 7
-                num_buckets = 52
-            elif self.freq == "biweekly":
-                width = 14
-                num_buckets = 26
-            elif self.freq == "dekad":
-                width = 10
-                num_buckets = 36
-            else:
-                raise RuntimeError(f"Unsupported freq: {self.freq}")
-
-            bucket_indices = (day_of_year // width).astype(np.int64)
-            bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
-
-        return bucket_indices, num_buckets
-
-    def _aggregate_grid(
-        self,
-        grid: torch.Tensor,
-        dates: torch.Tensor,
-    ) -> torch.Tensor:
-        """
-        Aggregate a grid over time using mean within each time bucket.
-
-        Args:
-            grid:  Tensor of shape (C, H, W, T)
-            dates: Tensor of shape (T,) with YYYYMMDD integers
-
-        Returns:
-            Aggregated tensor of shape (C, H, W, B)
-        """
-        if grid.ndim != 4:
-            raise ValueError(
-                "AfricaTemporalAggregationDataset expects tensors with shape "
-                f"(C, H, W, T). Got {tuple(grid.shape)}."
-            )
-
-        C, H, W, T = grid.shape
-        if T == 0:
-            raise ValueError("Temporal dimension T is zero; cannot aggregate.")
-
-        bucket_indices, num_buckets = self._compute_buckets(dates)
-        if bucket_indices.shape[0] != T:
-            raise ValueError(
-                f"Length of dates ({bucket_indices.shape[0]}) does not match "
-                f"time dimension T ({T})."
-            )
-
-        # Flatten spatial dims for efficient accumulation: (C*H*W, T)
-        grid_flat = grid.reshape(C * H * W, T)
-        out_flat = torch.zeros(
-            (C * H * W, num_buckets), dtype=grid.dtype, device=grid.device
-        )
-        counts_flat = torch.zeros(
-            (C * H * W, num_buckets), dtype=torch.long, device=grid.device
-        )
-
-        # Accumulate per bucket
-        for t in range(T):
-            b = int(bucket_indices[t])
-            out_flat[:, b] += grid_flat[:, t]
-            counts_flat[:, b] += 1
-
-        # Avoid division by zero
-        counts_safe = counts_flat.clamp_min(1).to(grid.dtype)
-        out_flat = out_flat / counts_safe
-
-        # Where count was zero (no observations), set to zero
-        mask_zero = counts_flat == 0
-        if mask_zero.any():
-            out_flat[mask_zero] = 0.0
-
-        return out_flat.reshape(C, H, W, num_buckets)
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-    def __getitem__(self, idx: int):
-        x_dict, y_map, extras = self.base_dataset[idx]
-        metadata = self.base_dataset.get_metadata(idx)
-
-        x_agg: Dict[str, torch.Tensor] = {}
-        for key, tensor in x_dict.items():
-            dates = metadata.get(key)
-            if dates is None:
-                # If we don't have dates for this modality, pass through unchanged
-                x_agg[key] = tensor
-            else:
-                x_agg[key] = self._aggregate_grid(tensor, dates)
-
-        return x_agg, y_map, extras
+AfricaSpatialFlatteningDataset = SpatialFlatteningDataset
+AfricaTemporalAggregationDataset = TemporalAggregationDataset

@@ -14,6 +14,7 @@ from .yieldmapping_switzerland import (
     YieldMappingConfig,
     YieldMappingDataset,
 )
+from .processing import SpatialFlatteningDataset, TemporalAggregationDataset
 
 __all__ = [
     "BaseCropDataset",
@@ -26,5 +27,7 @@ __all__ = [
     "YieldMappingDataset",
     "AfricaSpatialFlatteningDataset",
     "AfricaTemporalAggregationDataset",
+    "SpatialFlatteningDataset",
+    "TemporalAggregationDataset",
 ]
 
