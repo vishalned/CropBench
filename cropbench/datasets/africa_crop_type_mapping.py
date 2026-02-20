@@ -299,14 +299,9 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     @property
     def sequence_length(self) -> int:
-        """Return the sequence length (time steps)."""
-        if self._sequence_length is None:
-            # Get sequence length from first sample
-            loc_id = f'{self._y_array[0].item():06d}'
-            npy_file = self.root_dir / self._country / 'npy' / f'{self._country}_{loc_id}.npz'
-            images = np.load(npy_file)
-            self._sequence_length = images['s2'].shape[-1]  # Time dimension
-        return self._sequence_length
+        """Return the sequence length (time steps) after padding."""
+        # Return GRID_SIZE since all samples are padded/cropped to this length
+        return GRID_SIZE[self._country]
     
     @property
     def num_features(self) -> int:
