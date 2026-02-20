@@ -8,7 +8,10 @@ other regions) without depending on the PhenologyProject package.
 It assumes you have already preprocessed your data into:
 
 1) A NumPy ``.npz`` file with meteorological (or other) time-series features:
-   - key ``"X"``: array of shape ``(N, T, F)`` (samples, time, features)
+   - key ``"X"``: object array of length N, where each element is a float32 array
+     of shape ``(T, F)`` (all sequences truncated to common length T = min(lengths))
+   - key ``"dates"``: object array of length N, where each element is an int64 array
+     of shape ``(T,)`` with dates in YYYYMMDD format (truncated to match T)
    - optional extra 1D arrays of length ``N`` (e.g. ``field_id``, ``year``)
 
 2) A CSV file with phenology targets for the same ``N`` samples, aligned
@@ -17,9 +20,12 @@ It assumes you have already preprocessed your data into:
    - optional: any other metadata columns (crop name, region, station id, etc.)
 
 The dataset returns:
-    x:  torch.FloatTensor of shape (T, F)
+    x:  torch.FloatTensor of shape (F, T) - fixed-length time series
+        (time is the last axis, following CropBench convention)
     y:  torch.FloatTensor scalar (regression target)
-    extras: dict of metadata for that sample
+    extras: dict of metadata for that sample, including:
+        - ``dates``: torch.LongTensor of shape (T,) with dates in YYYYMMDD format
+        - other metadata from CSV and NPZ
 """
 
 from __future__ import annotations
@@ -44,7 +50,9 @@ class PhenologyTimeSeriesConfig:
     ----------
     meteo_npz_path:
         Path to a ``.npz`` file containing:
-            - ``X``: 3D array with shape (N, T, F)
+            - ``X``: object array of length N, where each element is a (T, F) array
+              (all sequences truncated to common length T)
+            - ``dates``: object array of length N, where each element is a (T,) array
             - optional extra 1D arrays of length N (e.g. field_id, year, crop_name)
 
     phenology_csv_path:
@@ -54,17 +62,11 @@ class PhenologyTimeSeriesConfig:
     target_column:
         Name of the column in the CSV that contains the target value
         (e.g. DOY of a phenological stage).
-
-    aggregate:
-        Optional temporal aggregation applied *after* loading ``X``:
-        - ``None`` (default): no aggregation, keep original time resolution.
-        - ``"week"`` / ``"weekly"``: aggregate consecutive 7-step windows by mean.
     """
 
     meteo_npz_path: str
     phenology_csv_path: str
     target_column: str = "target_doy"
-    aggregate: Optional[str] = None
 
 
 class PhenologyTimeSeriesDataset(BaseCropDataset):
@@ -91,34 +93,47 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         npz = np.load(meteo_path, allow_pickle=True)
         if "X" not in npz:
             raise KeyError(
-                f"Meteo npz file '{meteo_path}' must contain an array 'X' "
-                f"with shape (N, T, F)."
+                f"Meteo npz file '{meteo_path}' must contain an object array 'X' "
+                f"where each element is a (T_i, F) array (variable-length sequences)."
             )
 
         X = npz["X"]
-        if X.ndim != 3:
+        if X.dtype != object:
             raise ValueError(
-                f"Expected X to have shape (N, T, F), got array with shape {X.shape}"
+                f"Expected X to be an object array (variable-length sequences), "
+                f"got dtype {X.dtype}. Please regenerate the NPZ file with the updated preprocessing."
             )
+        
+        self._N = len(X)
+        if self._N == 0:
+            raise ValueError("X array is empty")
+        
+        # Infer F from first sample
+        first_sample = X[0]
+        if first_sample.ndim != 2:
+            raise ValueError(
+                f"Expected each X[i] to have shape (T_i, F), got shape {first_sample.shape}"
+            )
+        self._F = first_sample.shape[1]
+        
+        # Store as object array (will convert to tensors in __getitem__)
+        self._X = X
 
-        self._X = torch.as_tensor(X, dtype=torch.float32)
-        self._N, self._T, self._F = self._X.shape
-
-        # Optional aggregation (e.g. weekly means) to make sequences shorter.
-        # This is a light-weight, generic aggregation that assumes uniform steps.
-        if config.aggregate is not None:
-            agg = str(config.aggregate).lower().strip()
-            if agg in {"week", "weekly"}:
-                self._X = self._aggregate_weekly_mean(self._X)
-                self._N, self._T, self._F = self._X.shape
-            else:
-                raise ValueError(
-                    f"Unsupported aggregate='{config.aggregate}'. Supported: None, 'week'."
-                )
+        # Store dates array (object array of variable-length date arrays)
+        if "dates" not in npz:
+            raise KeyError(
+                f"NPZ file '{meteo_path}' must contain a 'dates' array. "
+                "Please regenerate the NPZ file with the updated preprocessing."
+            )
+        self._dates = npz["dates"]
+        if len(self._dates) != self._N:
+            raise ValueError(
+                f"Mismatch: X has {self._N} samples but dates has {len(self._dates)}"
+            )
 
         # Store any additional metadata arrays from the npz (field_id, year, etc.)
         self._npz_metadata: Dict[str, np.ndarray] = {
-            k: v for k, v in npz.items() if k != "X"
+            k: v for k, v in npz.items() if k not in ["X", "dates"]
         }
 
         # ------------------------------------------------------------------
@@ -151,35 +166,6 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         # For regression we conventionally say "1 class" so generic code works
         self._num_classes: Optional[int] = 1
 
-    @staticmethod
-    def _aggregate_weekly_mean(X: torch.Tensor) -> torch.Tensor:
-        """
-        Aggregate (N, T, F) into weekly means -> (N, ceil(T/7), F).
-
-        Uses mean pooling over consecutive 7-step windows. If the final window
-        has fewer than 7 steps, it is aggregated by mean over the remaining steps
-        (no zero-padding).
-        """
-        if X.dim() != 3:
-            raise ValueError(f"Expected X to be (N, T, F), got shape {tuple(X.shape)}")
-        N, T, Fdim = X.shape
-        if T == 0:
-            return X
-
-        n_full = T // 7
-        rem = T % 7
-
-        parts = []
-        if n_full > 0:
-            full = X[:, : n_full * 7, :].reshape(N, n_full, 7, Fdim).mean(dim=2)
-            parts.append(full)
-        if rem > 0:
-            last = X[:, n_full * 7 :, :].mean(dim=1, keepdim=True)
-            parts.append(last)
-
-        if len(parts) == 1:
-            return parts[0]
-        return torch.cat(parts, dim=1)
 
     # ------------------------------------------------------------------
     # BaseCropDataset interface
@@ -192,8 +178,14 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         if idx < 0 or idx >= self._N:
             raise IndexError(f"Index {idx} out of range for dataset of size {self._N}")
 
-        x = self._X[idx]          # (T, F)
-        y = self._y[idx]          # scalar
+        # Get sequence: (T, F) - all sequences are truncated to common length T
+        x_np = self._X[idx]
+        T = x_np.shape[0]
+        
+        # Transpose to (F, T) to match time-last convention
+        x = torch.from_numpy(x_np.T).float()  # (F, T)
+        
+        y = self._y[idx]  # scalar
 
         # Build extras from phenology CSV (all columns except the target)
         row = self._df.iloc[idx]
@@ -202,6 +194,14 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
             if col == self.config.target_column:
                 continue
             extras[col] = row[col]
+
+        # Add dates
+        dates_np = self._dates[idx]
+        if len(dates_np) != T:
+            raise ValueError(
+                f"Mismatch: sample {idx} has {T} timesteps but {len(dates_np)} dates"
+            )
+        extras["dates"] = torch.from_numpy(dates_np).long()  # (T,)
 
         # Add any npz 1D metadata arrays (e.g. field_id, year, crop_name) if present
         for key, arr in self._npz_metadata.items():
@@ -226,7 +226,13 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
 
     @property
     def sequence_length(self) -> int:
-        return self._T
+        """
+        Returns the fixed sequence length T (all sequences are truncated to this length).
+        """
+        if not hasattr(self, '_seq_length'):
+            # All sequences should have the same length after truncation
+            self._seq_length = self._X[0].shape[0]
+        return self._seq_length
 
     @property
     def num_features(self) -> int:
