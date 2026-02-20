@@ -11,15 +11,10 @@ import numpy as np
 from torch.utils.data import ConcatDataset
 from .base import BaseCropDataset
 
-try:
-    import breizhcrops as bzh
-    BREIZHCROPS_AVAILABLE = True
-except ImportError:
-    BREIZHCROPS_AVAILABLE = False
-    bzh = None
+import breizhcrops as bzh
 
 
-def _make_breizhcrops_transform_with_dates(level: str, sequencelength: int = 45):
+def _make_breizhcrops_transform_with_dates(level: str, sequencelength: Optional[int] = None):
     """
     Custom transform for breizhcrops.BreizhCrops that preserves DOA (date of acquisition).
 
@@ -32,6 +27,12 @@ def _make_breizhcrops_transform_with_dates(level: str, sequencelength: int = 45)
     For L1C:
         ['B1','B2','B3','B4','B5','B6','B7','B8','B8A','B9','B10','B11','B12',
          'QA10','QA20','QA60','doa']
+
+    Args:
+        level: Processing level ('L1C' or 'L2A')
+        sequencelength: Target sequence length. If None, returns raw variable-length
+                        sequences without sampling. If int, samples to that length
+                        (default: None).
     """
     if level == "L2A":
         bands = ['doa','B2','B3','B4','B5','B6','B7','B8','B8A','B11','B12','CLD','EDG','SAT']
@@ -53,20 +54,27 @@ def _make_breizhcrops_transform_with_dates(level: str, sequencelength: int = 45)
 
         Returns:
             (feats_tensor, dates_tensor) where:
-                feats_tensor: (C_features, L) float32  (time last)
-                dates_tensor: (L,) int64 in YYYYMMDD format
+                feats_tensor: (C_features, T) float32  (time last)
+                dates_tensor: (T,) int64 in YYYYMMDD format
+                T is sequencelength if provided, else raw length
         """
         # Extract DOA in ns and feature subset
         doa_ns = x[:, doa_idx].astype("int64")  # datetime64[ns] encoded as int
         feats = x[:, feature_idxs] * 1e-4       # scale reflectances to 0–1
 
-        T = feats.shape[0]
-        replace = T < sequencelength
-        idxs = np.random.choice(T, sequencelength, replace=replace)
-        idxs.sort()
+        T_raw = feats.shape[0]
 
-        feats_sel = feats[idxs]                 # (L, C_features)
-        doa_sel_ns = doa_ns[idxs]
+        # If sequencelength is None, return raw data without sampling
+        if sequencelength is None:
+            feats_sel = feats                    # (T_raw, C_features)
+            doa_sel_ns = doa_ns
+        else:
+            # Sample to fixed length
+            replace = T_raw < sequencelength
+            idxs = np.random.choice(T_raw, sequencelength, replace=replace)
+            idxs.sort()
+            feats_sel = feats[idxs]             # (sequencelength, C_features)
+            doa_sel_ns = doa_ns[idxs]
 
         # Convert ns timestamps to YYYYMMDD integers
         days = doa_sel_ns.astype("datetime64[ns]").astype("datetime64[D]")
@@ -75,7 +83,7 @@ def _make_breizhcrops_transform_with_dates(level: str, sequencelength: int = 45)
 
         import torch
 
-        # Return with time on the last axis: (C_features, L)
+        # Return with time on the last axis: (C_features, T)
         feats_t = torch.from_numpy(feats_sel.T).float()
         dates_t = torch.from_numpy(dates_int).long()
         return feats_t, dates_t
@@ -105,6 +113,9 @@ class BreizhCropDataset(BaseCropDataset):
         level: Processing level (default: 'L2A')
         root: Root directory for data (optional, passed to breizhcrops)
         preload_ram: Whether to preload data into RAM (optional)
+        sequencelength: Target sequence length for sampling. If None, returns raw
+                        variable-length sequences. If int, samples to that length
+                        (default: None). Passed to the custom transform. (the original authors used 45)
         **kwargs: Additional arguments passed to breizhcrops.BreizhCrops
     """
     
@@ -131,14 +142,9 @@ class BreizhCropDataset(BaseCropDataset):
         split: str = 'train',
         root: Optional[str] = None,
         preload_ram: bool = False,
+        sequencelength: Optional[int] = None, 
         **kwargs
     ):
-        if not BREIZHCROPS_AVAILABLE:
-            raise ImportError(
-                "breizhcrops package is not installed. "
-                "Please install it with: pip install breizhcrops"
-            )
-        
         # Initialize individual region datasets
         init_kwargs = {'level': level, **kwargs}
         if root is not None:
@@ -147,7 +153,9 @@ class BreizhCropDataset(BaseCropDataset):
             init_kwargs['preload_ram'] = preload_ram
 
         # Use a transform that preserves DOA/dates.
-        init_kwargs["transform"] = _make_breizhcrops_transform_with_dates(level=level)
+        init_kwargs["transform"] = _make_breizhcrops_transform_with_dates(
+            level=level, sequencelength=sequencelength
+        )
         
         frh01 = bzh.BreizhCrops("frh01", **init_kwargs)
         frh02 = bzh.BreizhCrops("frh02", **init_kwargs)
@@ -189,19 +197,7 @@ class BreizhCropDataset(BaseCropDataset):
         x, y, field_id = self._dataset[idx]
 
         feats, dates = x
-        # # If the underlying BreizhCrops uses our custom transform, x is a
-        # # (features, dates) tuple. Otherwise, x is a single tensor and we
-        # # do not have real dates available.
-        # if isinstance(x, tuple) and len(x) == 2:
-        #     print("dates exists")
-        #     feats, dates = x
-        # else:
-        #     print("dates does not exist")
-        #     feats = x
-        #     dates = None
-
         extras = {"field_id": field_id}
-        # When available, expose dates in extras for temporal processing.
         extras["dates"] = dates
 
         return feats, y, extras

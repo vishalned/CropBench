@@ -36,8 +36,15 @@ class TemporalAggregationDataset(Dataset):
     - freq='monthly'  -> 12 buckets (calendar months)
     - freq='dekad'    -> 36 buckets (~10-day periods)
 
-    Aggregation is by **mean** within each bucket; buckets with no
-    observations are set to zero.
+    Aggregation strategy (`strategy` parameter) determines how values within
+    each bucket are combined:
+    - 'mean' (default): Average of all values in the bucket
+    - 'max': Maximum value in the bucket
+    - 'min': Minimum value in the bucket
+    - 'sum': Sum of all values in the bucket
+    - 'median': Median value in the bucket
+
+    Buckets with no observations are set to zero.
     """
 
     def __init__(
@@ -45,14 +52,20 @@ class TemporalAggregationDataset(Dataset):
         base_dataset: Dataset,
         freq: str = "weekly",
         dates_key: str = "dates",
+        strategy: str = "mean",
     ):
         if freq not in {"weekly", "biweekly", "monthly", "dekad"}:
             raise ValueError(
                 f"freq must be one of 'weekly', 'biweekly', 'monthly', 'dekad', got {freq!r}"
             )
+        if strategy not in {"mean", "max", "min", "sum", "median"}:
+            raise ValueError(
+                f"strategy must be one of 'mean', 'max', 'min', 'sum', 'median', got {strategy!r}"
+            )
         self.base_dataset = base_dataset
         self.freq = freq
         self.dates_key = dates_key
+        self.strategy = strategy
 
     def __len__(self) -> int:
         return len(self.base_dataset)
@@ -182,33 +195,113 @@ class TemporalAggregationDataset(Dataset):
         series_flat = series.reshape(-1, T)
         N = series_flat.shape[0]
 
-        out_flat = torch.zeros(
-            (N, num_buckets), dtype=series.dtype, device=series.device
-        )
-        counts_flat = torch.zeros(
-            (N, num_buckets), dtype=torch.long, device=series.device
-        )
+        if self.strategy == "mean":
+            # Mean: accumulate sum and count, then divide
+            out_flat = torch.zeros(
+                (N, num_buckets), dtype=series.dtype, device=series.device
+            )
+            counts_flat = torch.zeros(
+                (N, num_buckets), dtype=torch.long, device=series.device
+            )
+            for t in range(T):
+                b = int(bucket_indices[t])
+                out_flat[:, b] += series_flat[:, t]
+                counts_flat[:, b] += 1
+            # Avoid division by zero
+            counts_safe = counts_flat.clamp_min(1).to(series.dtype)
+            out_flat = out_flat / counts_safe
+            # Where count was zero (no observations), set to zero
+            mask_zero = counts_flat == 0
+            if mask_zero.any():
+                out_flat[mask_zero] = 0.0
 
-        # Accumulate per bucket
-        for t in range(T):
-            b = int(bucket_indices[t])
-            out_flat[:, b] += series_flat[:, t]
-            counts_flat[:, b] += 1
+        elif self.strategy == "max":
+            # Max: initialize with -inf, take max per bucket
+            out_flat = torch.full(
+                (N, num_buckets),
+                float("-inf"),
+                dtype=series.dtype,
+                device=series.device,
+            )
+            counts_flat = torch.zeros(
+                (N, num_buckets), dtype=torch.long, device=series.device
+            )
+            for t in range(T):
+                b = int(bucket_indices[t])
+                out_flat[:, b] = torch.maximum(out_flat[:, b], series_flat[:, t])
+                counts_flat[:, b] += 1
+            # Where count was zero (no observations), set to zero
+            mask_zero = counts_flat == 0
+            if mask_zero.any():
+                out_flat[mask_zero] = 0.0
 
-        # Avoid division by zero
-        counts_safe = counts_flat.clamp_min(1).to(series.dtype)
-        out_flat = out_flat / counts_safe
+        elif self.strategy == "min":
+            # Min: initialize with +inf, take min per bucket
+            out_flat = torch.full(
+                (N, num_buckets),
+                float("inf"),
+                dtype=series.dtype,
+                device=series.device,
+            )
+            counts_flat = torch.zeros(
+                (N, num_buckets), dtype=torch.long, device=series.device
+            )
+            for t in range(T):
+                b = int(bucket_indices[t])
+                out_flat[:, b] = torch.minimum(out_flat[:, b], series_flat[:, t])
+                counts_flat[:, b] += 1
+            # Where count was zero (no observations), set to zero
+            mask_zero = counts_flat == 0
+            if mask_zero.any():
+                out_flat[mask_zero] = 0.0
 
-        # Where count was zero (no observations), set to zero
-        mask_zero = counts_flat == 0
-        if mask_zero.any():
-            out_flat[mask_zero] = 0.0
+        elif self.strategy == "sum":
+            # Sum: just accumulate
+            out_flat = torch.zeros(
+                (N, num_buckets), dtype=series.dtype, device=series.device
+            )
+            counts_flat = torch.zeros(
+                (N, num_buckets), dtype=torch.long, device=series.device
+            )
+            for t in range(T):
+                b = int(bucket_indices[t])
+                out_flat[:, b] += series_flat[:, t]
+                counts_flat[:, b] += 1
+            # Where count was zero (no observations), set to zero
+            mask_zero = counts_flat == 0
+            if mask_zero.any():
+                out_flat[mask_zero] = 0.0
+
+        elif self.strategy == "median":
+            # Median: collect values per bucket, then compute median
+            # Group values by bucket for each feature
+            out_flat = torch.zeros(
+                (N, num_buckets), dtype=series.dtype, device=series.device
+            )
+            counts_flat = torch.zeros(
+                (N, num_buckets), dtype=torch.long, device=series.device
+            )
+            
+            # Collect values per bucket (per feature)
+            for n in range(N):
+                for b in range(num_buckets):
+                    # Find all timesteps that belong to this bucket
+                    mask = bucket_indices == b
+                    if mask.any():
+                        values = series_flat[n, mask]
+                        out_flat[n, b] = torch.median(values)
+                        counts_flat[n, b] = len(values)
+            
+            # Where count was zero (no observations), set to zero
+            mask_zero = counts_flat == 0
+            if mask_zero.any():
+                out_flat[mask_zero] = 0.0
+
+        else:
+            raise RuntimeError(f"Unsupported aggregation strategy: {self.strategy}")
 
         return out_flat.reshape(*prefix_dims, num_buckets)
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
     def __getitem__(self, idx: int):
         x, y, extras = self.base_dataset[idx]
 
