@@ -29,6 +29,7 @@ class LSTMBaseline(nn.Module):
         dropout: float = 0.2,
         bidirectional: bool = False,
         pool: str = "last",  # "last" or "mean"
+        static_size: int = 0,
     ):
         super().__init__()
         self.input_size = input_size
@@ -36,6 +37,7 @@ class LSTMBaseline(nn.Module):
         self.num_classes = num_classes
         self._is_regression = num_classes == 1
         self.pool = pool
+        self.static_size = static_size
 
         self.lstm = nn.LSTM(
             input_size=input_size,
@@ -46,16 +48,18 @@ class LSTMBaseline(nn.Module):
             bidirectional=bidirectional,
         )
         d = hidden_size * 2 if bidirectional else hidden_size
-        self.head = nn.Linear(d, num_classes if self._is_regression else num_classes)
+        self.head = nn.Linear(d + static_size, num_classes if self._is_regression else num_classes)
 
     def forward(
         self,
         x: torch.Tensor,
         lengths: Optional[torch.Tensor] = None,
+        x_static: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """
-        x: (B, T, F)
+        x: (B, T, F_temporal)
         lengths: optional (B,) int tensor of valid lengths (for masking padding).
+        x_static: optional (B, S) static feature vector to concatenate after temporal encoding.
         """
         # Pack if lengths provided for correct last-step handling
         if lengths is not None:
@@ -81,6 +85,14 @@ class LSTMBaseline(nn.Module):
                 # mean over time
                 out = out  # (B, T, hidden_size * num_dirs)
                 h_last = out.mean(dim=1)
+
+        # Optionally concatenate static features (B, S) after temporal encoding
+        if x_static is not None:
+            if self.static_size > 0 and x_static.size(-1) != self.static_size:
+                raise ValueError(
+                    f"x_static last dim={x_static.size(-1)} does not match static_size={self.static_size}"
+                )
+            h_last = torch.cat([h_last, x_static], dim=-1)
 
         logits = self.head(h_last)
         if self._is_regression:
