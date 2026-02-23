@@ -1,15 +1,7 @@
+_target_: cropbench.models.LSTMBaseline
 name: lstm
-
-task: regression        # "regression" or "classification"
-
-# Backbone hyperparameters
 hidden_size: 64
 num_layers: 2
 bidirectional: false
-pool: last              # "last" or "mean"
-static_size: 0          # number of static features concatenated after encoder (0 = none)
-
-# Optimization
-lr: 1e-3
-weight_decay: 0.0
-
+pool: last
+static_size: 0

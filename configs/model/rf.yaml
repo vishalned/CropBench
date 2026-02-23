@@ -1,9 +1,5 @@
+_target_: cropbench.models.RandomForestBaseline
 name: rf
-
-task: regression        # "regression" or "classification"
-
-# RandomForest hyperparameters (sklearn)
 n_estimators: 200
-max_depth: null
+max_depth:
 random_state: 0
-

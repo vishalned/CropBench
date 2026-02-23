@@ -1,12 +1,5 @@
+_target_: cropbench.datasets.BreizhCropDataset
 name: breizhcrop
-
-# BreizhCrop-specific options
 level: L2A
-root: /gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/        # set to data root if needed
+root: /gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/
 preload_ram: false
-
-# Splits are fixed by the wrapper:
-#   train: frh01 + frh02
-#   val:   frh03
-#   test:  frh04
-

@@ -11,6 +11,8 @@ from typing import List, Optional, Union
 
 import numpy as np
 
+from xgboost import XGBClassifier, XGBRegressor
+
 
 def _flatten_time_series(X: np.ndarray) -> np.ndarray:
     """(N, T, F) -> (N, T*F) or (T, F) -> (1, T*F)."""
@@ -35,13 +37,6 @@ class XGBoostBaseline:
         random_state: Optional[int] = None,
         **kwargs,
     ):
-        try:
-            from xgboost import XGBClassifier, XGBRegressor  # type: ignore
-        except ImportError as e:
-            raise ImportError(
-                "XGBoostBaseline requires the 'xgboost' package. Install via `pip install xgboost`."
-            ) from e
-
         self.num_classes = num_classes
         self._is_regression = num_classes == 1
         if self._is_regression:

@@ -1,28 +1,19 @@
 defaults:
-  - dataset: breizhcrop
-  - model: lstm
-  - trainer: default
-  - override hydra/job_logging: custom
-  - _self_
+- dataset: breizhcrop
+- model: lstm
+- trainer: default
+- override hydra/job_logging: custom
+- _self_
 
 seed: 42
-
-
-# Task type for this run ("regression" or "classification")
 task: regression
-
-# Preprocessing / wrappers
 preprocessing:
-  spatial_flatten: false        # use SpatialFlatteningDataset (e.g. Africa)
-  temporal_freq: null           # null, "daily", "weekly", "biweekly", "monthly", "dekad"
-  temporal_strategy: mean       # "mean", "max", "min", "sum", "median"
-  normalize_stats_path: null    # optional override for normalization stats JSON
-
-# Global options
+  spatial_flatten: false
+  temporal_freq:
+  temporal_strategy: mean
+  normalize_stats_path:
 normalize: true
 num_workers: 4
 batch_size: 32
-
-# Logging level for job logs (INFO, DEBUG, WARNING, etc.)
 log_level: DEBUG
-
+task_type: regression

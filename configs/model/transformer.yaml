@@ -1,16 +1,8 @@
+_target_: cropbench.models.TransformerBaseline
 name: transformer
-
-task: regression        # "regression" or "classification"
-
-# Backbone hyperparameters
 d_model: 64
 nhead: 4
 num_encoder_layers: 2
 dim_feedforward: 128
 dropout: 0.1
-static_size: 0          # number of static features concatenated after encoder (0 = none)
-
-# Optimization
-lr: 1e-3
-weight_decay: 0.0
-
+static_size: 0

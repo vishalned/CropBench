@@ -1,8 +1,5 @@
+_target_: cropbench.models.XGBoostBaseline
 name: xgboost
-
-task: regression        # "regression" or "classification"
-
-# XGBoost hyperparameters
 n_estimators: 200
 max_depth: 6
 learning_rate: 0.05

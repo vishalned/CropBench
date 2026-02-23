@@ -1,18 +1,10 @@
+_target_: cropbench.datasets.PhenologyTimeSeriesDataset
 name: phenology
-
-# Paths to preprocessed phenology time-series and targets.
 meteo_npz_path: data/maize_de_meteo.npz
 phenology_csv_path: data/maize_de_phenology.csv
 target_column: target_doy
-
-# Optional aggregation of the time axis inside PhenologyTimeSeriesDataset:
-#   null  -> keep native resolution
-#   "week" -> aggregate to weekly means
-aggregate: null
-
-# Simple random split ratios for train/val/test
+aggregate:
 split:
   train_frac: 0.7
   val_frac: 0.15
   test_frac: 0.15
-

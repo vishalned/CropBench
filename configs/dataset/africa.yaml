@@ -1,19 +1,9 @@
+_target_: cropbench.datasets.AfricaCropTypeMappingDataset
 name: africa
-
-# Root directory for Africa Crop Type Mapping dataset
 root_dir: /gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0
-
-# Modalities to use for RF baseline (subset of: "s1", "s2", "planet").
-modalities: ["s2"]
-
-# Country: "ghana" or "southsudan"
+modalities: [s2]
 country: ghana
-
-# Split: "train", "val", or "test"
 split: train
-
-# Africa dataset has its own per-country normalization; keep as-is.
-resize_planet: false # set to true if you use planet. 
+resize_planet: false
 calculate_bands: true
 normalize: true
-

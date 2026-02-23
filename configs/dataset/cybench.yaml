@@ -1,19 +1,13 @@
+_target_: cropbench.datasets.CYBenchYieldDataset
 name: cybench
-
-dataset_name: maize_DE        # e.g. "maize_DE", "wheat_FR"
-root_dir: data/cybench        # root dir containing crop/country subdirs
-
-# Whether to apply CY-Bench style preprocessing (recommended)
+dataset_name: maize_DE
+root_dir: data/cybench
 preprocess:
   enabled: true
-  aggregate_time_series_to: dekad   # "week" or "dekad"
-  max_season_window_length: null    # let dataset infer; can be int
+  aggregate_time_series_to: dekad
+  max_season_window_length:
   trim_to_365: true
-
-# Simple split by years is handled inside CYBenchYieldDataset; this config only
-# chooses which logical split to use for training.
 split:
   train_split: train
   val_split: val
   test_split: test
-
