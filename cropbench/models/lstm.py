@@ -11,6 +11,7 @@ from typing import Optional
 
 import torch
 import torch.nn as nn
+from loguru import logger
 
 
 class LSTMBaseline(nn.Module):
@@ -49,6 +50,17 @@ class LSTMBaseline(nn.Module):
         )
         d = hidden_size * 2 if bidirectional else hidden_size
         self.head = nn.Linear(d + static_size, num_classes if self._is_regression else num_classes)
+        logger.debug(
+            "Initialized LSTMBaseline(input_size={}, hidden_size={}, num_layers={}, "
+            "bidirectional={}, pool={}, static_size={}, num_classes={})",
+            input_size,
+            hidden_size,
+            num_layers,
+            bidirectional,
+            pool,
+            static_size,
+            num_classes,
+        )
 
     def forward(
         self,

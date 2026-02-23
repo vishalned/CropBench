@@ -19,29 +19,29 @@ which creates:
 import torch
 from torch.utils.data import DataLoader
 
-from cropbench.datasets import YieldMappingDataset
+from cropbench.datasets import YieldMappingSwitzerlandDataset
 from cropbench.transforms import TemporalAggregationDataset
 from cropbench.transforms import compute_dataset_stats, NormalizedDataset, load_dataset_stats
 
 
 def main():
     print("Loading Swiss yield mapping dataset (winter wheat)...")
-    dataset = YieldMappingDataset(
-        npz_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_timeseries.npz",
-        targets_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_targets.csv",
+    dataset = YieldMappingSwitzerlandDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
+        crop_name="ww",
         target_column="yield",
         split="train",
     )
 
-    val_dataset = YieldMappingDataset(
-        npz_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_timeseries.npz",
-        targets_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_targets.csv",
+    val_dataset = YieldMappingSwitzerlandDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
+        crop_name="ww",
         target_column="yield",
         split="val",
     )
-    test_dataset = YieldMappingDataset(
-        npz_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_timeseries.npz",
-        targets_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_targets.csv",
+    test_dataset = YieldMappingSwitzerlandDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
+        crop_name="ww",
         target_column="yield",
         split="test",
     )

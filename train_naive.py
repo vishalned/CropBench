@@ -9,12 +9,13 @@ Deep models (LSTM / Transformer) are handled by a separate Lightning-based scrip
 """
 
 import torch
-
+from loguru import logger
 import numpy as np
+from pathlib import Path
+from sys import stdout
 import hydra
 from hydra.utils import instantiate
-from omegaconf import DictConfig
-
+from omegaconf import DictConfig, OmegaConf
 from cropbench.transforms import SpatialFlatteningDataset, TemporalAggregationDataset, NormalizedDataset, compute_dataset_stats
 from cropbench.transforms import dataset_to_matrix
 from cropbench.training.metrics import get_default_metrics
@@ -42,12 +43,23 @@ def apply_preprocessing(ds, cfg):
         ds = TemporalAggregationDataset(ds, freq=pp.temporal_freq)
     if cfg.get("normalize"):
         # Logic to get/compute stats
-        compute_dataset_stats(ds, stats_path=pp.normalize_stats_path)
-        ds = NormalizedDataset(ds, stats_path=pp.normalize_stats_path)
+        # if the stats_path is not set, use the root of the dataset
+        if pp.normalize_stats_path is None:
+            pp.normalize_stats_path = Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
+        compute_dataset_stats(ds, path=str(pp.normalize_stats_path))
+        ds = NormalizedDataset(ds, stats_path=str(pp.normalize_stats_path))
     return ds
 
 @hydra.main(config_path="configs", config_name="config")
 def main(cfg: DictConfig) -> None:
+
+    # remove any existing log handlers
+    logger.remove()
+    logger.add(stdout, level=str(cfg.log_level))
+
+    logger.debug("Starting naive baseline training entrypoint.")
+    logger.debug("Full config:\n{}", OmegaConf.to_yaml(cfg))
+
 
     splits = {}
     for s in ["train", "val", "test"]:
@@ -65,12 +77,26 @@ def main(cfg: DictConfig) -> None:
         X_train, y_train = collect_sequences(splits["train"])
         X_test, y_test = collect_sequences(splits["test"])
 
+    logger.debug(f"X_train shape: {X_train.shape}")
+    logger.debug(f"y_train shape: {y_train.shape}")
+    logger.debug(f"X_test shape: {X_test.shape}")
+    logger.debug(f"y_test shape: {y_test.shape}")
+
+    # 4. Standard Fit/Predict
     model.fit(X_train, y_train)
     preds = model.predict(X_test)
 
-    # 5. Standard Evaluation
-    metrics = get_default_metrics(cfg.task_type) # regression or classification
-    results = {name: fn(preds, y_test) for name, fn in metrics.items()}
+    # 5. Standard Evaluation (convert to torch for shared metrics)
+    is_regression = str(cfg.task_type).lower() == "regression"
+    if is_regression:
+        y_pred_t = torch.from_numpy(np.asarray(preds, dtype=np.float32))
+        y_true_t = torch.from_numpy(np.asarray(y_test, dtype=np.float32))
+    else:
+        y_pred_t = torch.from_numpy(np.asarray(preds, dtype=np.int64))
+        y_true_t = torch.from_numpy(np.asarray(y_test, dtype=np.int64))
+
+    metrics = get_default_metrics(cfg.task_type)  # regression or classification
+    results = {name: fn(y_pred_t, y_true_t) for name, fn in metrics.items()}
     print(results)
 
 

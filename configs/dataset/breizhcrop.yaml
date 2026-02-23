@@ -1,5 +1,4 @@
 _target_: cropbench.datasets.BreizhCropDataset
-name: breizhcrop
 level: L2A
-root: /gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/
+root_dir: /gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/
 preload_ram: false

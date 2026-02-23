@@ -66,24 +66,29 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
 
     def __init__(
         self,
-        meteo_npz_path: str,
-        phenology_csv_path: str,
+        root_dir: str,
+        crop_name: str,
+        country: str,
         target_column: str = "target_doy",
         split: str = "train",
-        aggregate: Optional[str] = None,
     ) -> None:
         self._target_column = target_column
-
+        self.root_dir = root_dir
+        self.crop_name = crop_name
+        self.country = country
         # ------------------------------------------------------------------
         # Load time-series features from .npz
         # ------------------------------------------------------------------
-        meteo_path = Path(meteo_npz_path)
-        if not meteo_path.is_file():
-            raise FileNotFoundError(f"Meteo npz file not found: {meteo_path}")
+        meteo_npz_path = Path(root_dir) / f"{crop_name}_{country}_meteo.npz"
+        phenology_csv_path = Path(root_dir) / f"{crop_name}_{country}_phenology.csv"
+        if not meteo_npz_path.is_file():
+            raise FileNotFoundError(f"Meteo npz file not found: {meteo_npz_path}")
+        if not phenology_csv_path.is_file():
+            raise FileNotFoundError(f"Phenology csv file not found: {phenology_csv_path}")
 
         # allow_pickle=True is needed because metadata arrays (e.g. crop_name)
         # may be stored as object/string arrays in the .npz file.
-        npz = np.load(meteo_path, allow_pickle=True)
+        npz = np.load(meteo_npz_path, allow_pickle=True)
 
         X = npz["X"]
         self._N = len(X)  # number of samples
@@ -95,14 +100,10 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         # ------------------------------------------------------------------
         # Load phenology targets from CSV
         # ------------------------------------------------------------------
-        csv_path = Path(phenology_csv_path)
-        if not csv_path.is_file():
-            raise FileNotFoundError(f"Phenology CSV file not found: {csv_path}")
-
-        df = pd.read_csv(csv_path)
+        df = pd.read_csv(phenology_csv_path)
         if target_column not in df.columns:
             raise KeyError(
-                f"Phenology CSV '{csv_path}' must contain column "
+                f"Phenology CSV '{phenology_csv_path}' must contain column "
                 f"'{target_column}' (target value). "
                 f"Available columns: {list(df.columns)}"
             )

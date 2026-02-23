@@ -1,5 +1,4 @@
 _target_: cropbench.models.TransformerBaseline
-name: transformer
 d_model: 64
 nhead: 4
 num_encoder_layers: 2

@@ -1,6 +1,6 @@
 defaults:
 - dataset: breizhcrop
-- model: lstm
+- model: rf
 - trainer: default
 - override hydra/job_logging: custom
 - _self_
@@ -9,11 +9,12 @@ seed: 42
 task: regression
 preprocessing:
   spatial_flatten: false
-  temporal_freq:
+  temporal_freq: weekly
   temporal_strategy: mean
-  normalize_stats_path:
+  normalize_stats_path: null
 normalize: true
 num_workers: 4
 batch_size: 32
 log_level: DEBUG
 task_type: regression
+model_type: matrix

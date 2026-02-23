@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import List, Optional, Union
 
 import numpy as np
+from loguru import logger
 
 from xgboost import XGBClassifier, XGBRegressor
 
@@ -62,6 +63,12 @@ class XGBoostBaseline:
                 random_state=random_state,
                 **kwargs,
             )
+        logger.debug(
+            "Initialized XGBoostBaseline(num_classes={}, is_regression={}, random_state={})",
+            num_classes,
+            self._is_regression,
+            random_state,
+        )
 
     def fit(
         self,
@@ -71,24 +78,25 @@ class XGBoostBaseline:
         """
         Fit the XGBoost model.
 
-        X: (N, T, F) or list of (T_i, F) arrays (will be padded/stacked by caller).
+        X: (N, D) matrix or array-like of samples.
         y: (N,) labels (int for classification, float for regression).
         """
         X = np.asarray(X, dtype=np.float32)
-        if X.ndim == 2:
-            X = X[np.newaxis, ...]
-        if X.ndim != 3:
-            raise ValueError("X must be (N, T, F) or (T, F).")
-        X_flat = _flatten_time_series(X)
+        y = np.asarray(y).ravel()
+        logger.debug(
+            "XGBoostBaseline.fit called with X.shape={}, y.shape={}",
+            X.shape,
+            y.shape,
+        )
+        X_flat = X.reshape(X.shape[0], -1)
         y = np.asarray(y).ravel()
         self._model.fit(X_flat, y)
         return self
 
     def predict(self, X: Union[np.ndarray, List[np.ndarray]]) -> np.ndarray:
-        """Predict labels or values. X: (N, T, F) or (T, F)."""
+        """Predict labels or values. X: (N, D) matrix or (D,) single sample."""
         X = np.asarray(X, dtype=np.float32)
-        if X.ndim == 2:
-            X = X[np.newaxis, ...]
-        X_flat = _flatten_time_series(X)
+        logger.debug("XGBoostBaseline.predict called with X.shape={}", X.shape)
+        X_flat = X.reshape(X.shape[0], -1) if X.ndim > 1 else X.reshape(1, -1)
         return self._model.predict(X_flat)
 

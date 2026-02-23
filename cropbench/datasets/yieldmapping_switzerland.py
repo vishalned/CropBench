@@ -71,7 +71,7 @@ import torch
 from .base import BaseCropDataset
 
 
-class YieldMappingDataset(BaseCropDataset):
+class YieldMappingSwitzerlandDataset(BaseCropDataset):
     """
     Pixel-level yield mapping dataset for cereals / winter wheat in Switzerland.
 
@@ -99,8 +99,8 @@ class YieldMappingDataset(BaseCropDataset):
 
     def __init__(
         self,
-        npz_path: str,
-        targets_csv_path: str,
+        root_dir: str,
+        crop_name: str,
         target_column: str = "yield",
         split: str = "train",
     ) -> None:
@@ -109,12 +109,16 @@ class YieldMappingDataset(BaseCropDataset):
         # ------------------------------------------------------------------
         # Load time-series features from .npz
         # ------------------------------------------------------------------
-        npz_path_p = Path(npz_path)
-        if not npz_path_p.is_file():
-            raise FileNotFoundError(f"Yieldmapping npz file not found: {npz_path_p}")
+        self.root_dir = root_dir
+        self.crop_name = crop_name
+        
+        npz_path = Path(root_dir) / f"yieldmapping_{crop_name}_timeseries.npz"
+        targets_csv_path = Path(root_dir) / f"yieldmapping_{crop_name}_targets.csv"
+        if not npz_path.is_file():
+            raise FileNotFoundError(f"Yieldmapping timeseries npz file not found: {npz_path}")
 
         # allow_pickle=True because some metadata arrays may be object/string
-        npz = np.load(npz_path_p, allow_pickle=True)
+        npz = np.load(npz_path, allow_pickle=True)
 
         X = npz["X"]
         self._N = len(X)
@@ -126,14 +130,13 @@ class YieldMappingDataset(BaseCropDataset):
         # ------------------------------------------------------------------
         # Load yield targets from CSV
         # ------------------------------------------------------------------
-        csv_path = Path(targets_csv_path)
-        if not csv_path.is_file():
-            raise FileNotFoundError(f"Yieldmapping targets CSV not found: {csv_path}")
+        if not targets_csv_path.is_file():
+            raise FileNotFoundError(f"Yieldmapping targets CSV not found: {targets_csv_path}")
 
-        df = pd.read_csv(csv_path)
+        df = pd.read_csv(targets_csv_path)
         if target_column not in df.columns:
             raise KeyError(
-                f"Targets CSV '{csv_path}' must contain column "
+                f"Targets CSV '{targets_csv_path}' must contain column "
                 f"'{target_column}' (yield value). "
                 f"Available columns: {list(df.columns)}"
             )

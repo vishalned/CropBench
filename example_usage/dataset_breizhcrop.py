@@ -12,9 +12,9 @@ def main():
     # Initialize datasets for each split (frh01+frh02=train, frh03=val, frh04=test)
     root = "/gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/"
     print("Loading BreizhCrop datasets...")
-    train_dataset = BreizhCropDataset(level='L2A', split='train', root=root)
-    val_dataset = BreizhCropDataset(level='L2A', split='val', root=root)
-    test_dataset = BreizhCropDataset(level='L2A', split='test', root=root)
+    train_dataset = BreizhCropDataset(level='L2A', split='train', root_dir=root)
+    val_dataset = BreizhCropDataset(level='L2A', split='val', root_dir=root)
+    test_dataset = BreizhCropDataset(level='L2A', split='test', root_dir=root)
 
 
     # Use train split for reporting common properties

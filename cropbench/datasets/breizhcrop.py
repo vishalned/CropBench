@@ -111,7 +111,7 @@ class BreizhCropDataset(BaseCropDataset):
     
     Args:
         level: Processing level (default: 'L2A')
-        root: Root directory for data (optional, passed to breizhcrops)
+        root_dir: Root directory for data (optional, passed to breizhcrops)
         preload_ram: Whether to preload data into RAM (optional)
         sequencelength: Target sequence length for sampling. If None, returns raw
                         variable-length sequences. If int, samples to that length
@@ -140,15 +140,16 @@ class BreizhCropDataset(BaseCropDataset):
         self,
         level: str = 'L2A',
         split: str = 'train',
-        root: Optional[str] = None,
+        root_dir: Optional[str] = None,
         preload_ram: bool = False,
         sequencelength: Optional[int] = None, 
         **kwargs
     ):
         # Initialize individual region datasets
+        self.root_dir = root_dir
         init_kwargs = {'level': level, **kwargs}
-        if root is not None:
-            init_kwargs['root'] = root
+        if root_dir is not None:
+            init_kwargs['root_dir'] = root_dir
         if preload_ram:
             init_kwargs['preload_ram'] = preload_ram
 

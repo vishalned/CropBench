@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import List, Optional, Union
 
 import numpy as np
+from loguru import logger
 
 
 class PhenologyGDDBaseline:
@@ -45,6 +46,12 @@ class PhenologyGDDBaseline:
         self.base_temp = base_temp
         self.threshold = threshold
         self.temp_feature_index = temp_feature_index
+        logger.debug(
+            "Initialized PhenologyGDDBaseline(base_temp={}, threshold={}, temp_feature_index={})",
+            base_temp,
+            threshold,
+            temp_feature_index,
+        )
 
     def fit(
         self,
@@ -57,6 +64,7 @@ class PhenologyGDDBaseline:
         X is expected to be (N, T) of temperatures or (N, T, F) with temperature
         at temp_feature_index.
         """
+        logger.debug("PhenologyGDDBaseline.fit called (no-op), X type={}", type(X))
         return self
 
     def _predict_single(self, x: np.ndarray) -> int:
@@ -83,6 +91,7 @@ class PhenologyGDDBaseline:
         Returns: (N,) integer indices.
         """
         if isinstance(X, list):
+            logger.debug("PhenologyGDDBaseline.predict called with list of length={}", len(X))
             preds = [self._predict_single(x) for x in X]
             return np.asarray(preds, dtype=np.int64)
 
@@ -96,6 +105,7 @@ class PhenologyGDDBaseline:
             return np.asarray([self._predict_single(x_i) for x_i in X], dtype=np.int64)
         elif X.ndim == 2:
             # (N, T) temperatures only
+            logger.debug("PhenologyGDDBaseline.predict called with X.shape={}", X.shape)
             return np.asarray([self._predict_single(x_i) for x_i in X], dtype=np.int64)
         else:
             raise ValueError("X must be (N, T), (N, T, F), or list of (T,) / (T, F).")

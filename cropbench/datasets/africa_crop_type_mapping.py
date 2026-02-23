@@ -7,16 +7,14 @@ crop type labels for semantic segmentation.
 """
 
 import json
-import os
 from pathlib import Path
-from typing import Tuple, Optional, Dict
+from typing import Dict
 import numpy as np
 import pandas as pd
 import torch
 import torchvision.transforms as transforms
 
 from .base import BaseCropDataset
-from .processing import SpatialFlatteningDataset, TemporalAggregationDataset
 
 # Band indices
 BANDS = {
@@ -125,7 +123,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     def __init__(
         self,
-        root_dir: str = 'data',
+        root_dir: str,
         country: str = 'ghana',
         split: str = 'train',
         resize_planet: bool = False,
@@ -345,6 +343,3 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         """Whether bands are normalized."""
         return self._normalize
 
-
-AfricaSpatialFlatteningDataset = SpatialFlatteningDataset
-AfricaTemporalAggregationDataset = TemporalAggregationDataset

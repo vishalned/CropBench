@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Optional
 
 import numpy as np
+from loguru import logger
 
 
 class YieldLinearTrendBaseline:
@@ -26,6 +27,7 @@ class YieldLinearTrendBaseline:
     def __init__(self) -> None:
         self._coef: Optional[float] = None
         self._intercept: Optional[float] = None
+        logger.debug("Initialized YieldLinearTrendBaseline()")
 
     def fit(self, years: np.ndarray, y: np.ndarray) -> "YieldLinearTrendBaseline":
         """
@@ -35,6 +37,11 @@ class YieldLinearTrendBaseline:
         """
         years = np.asarray(years, dtype=np.float64).ravel()
         y = np.asarray(y, dtype=np.float64).ravel()
+        logger.debug(
+            "YieldLinearTrendBaseline.fit called with years.shape={}, y.shape={}",
+            years.shape,
+            y.shape,
+        )
         if years.shape[0] != y.shape[0]:
             raise ValueError(f"years and y must have same length, got {years.shape[0]} vs {y.shape[0]}")
 
@@ -65,5 +72,6 @@ class YieldLinearTrendBaseline:
         if self._coef is None or self._intercept is None:
             raise RuntimeError("Model not fitted. Call fit(years, y) first.")
         years = np.asarray(years, dtype=np.float64).ravel()
+        logger.debug("YieldLinearTrendBaseline.predict called with years.shape={}", years.shape)
         return self._intercept + self._coef * years
 

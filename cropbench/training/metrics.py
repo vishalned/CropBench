@@ -74,10 +74,14 @@ def classification_accuracy(
                      If False, `outputs` are already integer predictions.
     """
     targets = targets.long()
-    if from_logits:
-        preds = outputs.argmax(dim=-1)
-    else:
+    # If outputs is 1D, treat it as predicted labels directly (naive baselines)
+    if outputs.dim() == 1:
         preds = outputs.long()
+    else:
+        if from_logits:
+            preds = outputs.argmax(dim=-1)
+        else:
+            preds = outputs.long()
     return (preds == targets).float().mean()
 
 
@@ -95,6 +99,11 @@ def classification_topk_accuracy(
         k: number of top predictions to consider.
     """
     targets = targets.long()
+    # If outputs is 1D (already labels), top-k reduces to top-1 accuracy
+    if outputs.dim() == 1:
+        preds = outputs.long()
+        return (preds == targets).float().mean()
+
     _, topk = outputs.topk(k, dim=-1)  # (B, k)
     correct = (topk == targets.unsqueeze(-1)).any(dim=-1)
     return correct.float().mean()

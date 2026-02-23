@@ -24,22 +24,24 @@ from cropbench.transforms import TemporalAggregationDataset
 def main():
     print("Loading maize phenology dataset (PEP725 maize_DE + OpenMeteo)...")
     dataset = PhenologyTimeSeriesDataset(
-        meteo_npz_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz",
-        phenology_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv",
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
+        crop_name="maize",
+        country="de",
         target_column="target_doy",
-        # aggregate=None,         # default: keep daily resolution
-        # aggregate="week",       # optional: aggregate to weekly means
+        split="train",
     )
 
     val_dataset = PhenologyTimeSeriesDataset(
-        meteo_npz_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz",
-        phenology_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv",
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
+        crop_name="maize",
+        country="de",
         target_column="target_doy",
         split="val",
     )
     test_dataset = PhenologyTimeSeriesDataset(
-        meteo_npz_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz",
-        phenology_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv",
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
+        crop_name="maize",
+        country="de",
         target_column="target_doy",
         split="test",
     )

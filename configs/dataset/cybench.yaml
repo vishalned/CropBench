@@ -1,7 +1,6 @@
 _target_: cropbench.datasets.CYBenchYieldDataset
-name: cybench
 dataset_name: maize_DE
-root_dir: data/cybench
+root_dir: /gpfs/work4/0/prjs1788/CropBench/data/cybench
 preprocess:
   enabled: true
   aggregate_time_series_to: dekad

@@ -10,18 +10,10 @@ from __future__ import annotations
 from typing import Union, List, Optional
 
 import numpy as np
+from loguru import logger
 
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.base import BaseEstimator
-
-
-def _flatten_time_series(X: np.ndarray) -> np.ndarray:
-    """(N, T, F) -> (N, T*F) or (T, F) -> (1, T*F)."""
-    X = np.asarray(X, dtype=np.float32)
-    if X.ndim == 2:
-        X = X[np.newaxis, ...]
-    N, T, F = X.shape
-    return X.reshape(N, -1)
 
 
 class RandomForestBaseline:
@@ -57,6 +49,12 @@ class RandomForestBaseline:
                 **kwargs,
             )
         )
+        logger.debug(
+            "Initialized RandomForestBaseline(num_classes={}, n_estimators={}, max_depth={})",
+            num_classes,
+            n_estimators,
+            max_depth,
+        )
 
     def fit(
         self,
@@ -66,23 +64,21 @@ class RandomForestBaseline:
         """
         Fit the forest.
 
-        X: (N, T, F) or list of (T_i, F) arrays. Flattened to (N, T*F) or padded to max T.
+        X: (N, D) matrix or array-like of samples.
         y: (N,) labels (int for classification, float for regression).
         """
         X = np.asarray(X, dtype=np.float32)
-        if X.ndim == 2:
-            X = X[np.newaxis, ...]
-        if X.ndim != 3:
-            raise ValueError("X must be (N, T, F) or list of (T, F).")
-        X_flat = _flatten_time_series(X)
         y = np.asarray(y).ravel()
-        self._clf.fit(X_flat, y)
+        logger.debug(
+            "RandomForestBaseline.fit called with X.shape={}, y.shape={}",
+            X.shape,
+            y.shape,
+        )
+        self._clf.fit(X, y)
         return self
 
     def predict(self, X: Union[np.ndarray, List[np.ndarray]]) -> np.ndarray:
-        """Predict labels or values. X: (N, T, F) or (T, F)."""
+        """Predict labels or values. X: (N, D) matrix or (D,) single sample."""
         X = np.asarray(X, dtype=np.float32)
-        if X.ndim == 2:
-            X = X[np.newaxis, ...]
-        X_flat = _flatten_time_series(X)
-        return self._clf.predict(X_flat)
+        logger.debug("RandomForestBaseline.predict called with X.shape={}", X.shape)
+        return self._clf.predict(X)

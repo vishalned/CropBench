@@ -1,10 +1,10 @@
 _target_: cropbench.datasets.PhenologyTimeSeriesDataset
-name: phenology
-meteo_npz_path: data/maize_de_meteo.npz
-phenology_csv_path: data/maize_de_phenology.csv
+
+
+root_dir: /gpfs/work4/0/prjs1788/CropBench/data/phenology
+crop_name: maize
+country: de
+
+# meteo_npz_path: /gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz
+# phenology_csv_path: /gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv
 target_column: target_doy
-aggregate:
-split:
-  train_frac: 0.7
-  val_frac: 0.15
-  test_frac: 0.15

@@ -12,6 +12,7 @@ from typing import Optional
 
 import torch
 import torch.nn as nn
+from loguru import logger
 
 
 def _sinusoidal_encoding(seq_len: int, d_model: int, device: torch.device) -> torch.Tensor:
@@ -70,6 +71,18 @@ class TransformerBaseline(nn.Module):
         self.head = nn.Linear(d_model + static_size, num_classes if self._is_regression else num_classes)
 
         self._pe: Optional[torch.Tensor] = None
+        logger.debug(
+            "Initialized TransformerBaseline(input_size={}, d_model={}, nhead={}, "
+            "num_encoder_layers={}, dim_feedforward={}, dropout={}, static_size={}, num_classes={})",
+            input_size,
+            d_model,
+            nhead,
+            num_encoder_layers,
+            dim_feedforward,
+            dropout,
+            static_size,
+            num_classes,
+        )
 
     def _get_pe(self, T: int, device: torch.device) -> torch.Tensor:
         if self._pe is None or self._pe.size(0) < T:
