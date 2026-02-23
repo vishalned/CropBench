@@ -25,9 +25,8 @@ from cropbench.datasets import (
     YieldMappingDataset,
 )
 from cropbench.transforms import (
-    TimeSeriesFeatureNormalizer,
-    fit_normalizer_from_dataset,
     NormalizedDataset,
+    compute_dataset_stats,
 )
 from cropbench.training.modules import TimeSeriesLightningModule
 from cropbench.models import LSTMBaseline, TransformerBaseline
@@ -53,11 +52,11 @@ def wrap_and_split_time_series_dataset(
     split_cfg: Dict[str, Any],
     normalize: bool,
     seq_length_key: Optional[str] = None,
-    cache_path: Optional[str] = None,
-) -> Tuple[Dataset, Dataset, Dataset, Optional[TimeSeriesFeatureNormalizer]]:
+    stats_path: Optional[str] = None,
+) -> Tuple[Dataset, Dataset, Dataset, Optional[str]]:
     """
-    For datasets that return (x: (T,F), y, extras), create train/val/test splits and
-    optionally apply global normalization over features.
+    For datasets that return (x: (F,T), y, extras), create train/val/test splits and
+    optionally apply normalization using stats computed on the train set (saved to JSON).
     """
     N = len(base_dataset)
     logger.debug(
@@ -84,22 +83,17 @@ def wrap_and_split_time_series_dataset(
         generator=torch.Generator().manual_seed(0),
     )
 
-    normalizer: Optional[TimeSeriesFeatureNormalizer] = None
-    if normalize:
+    if normalize and stats_path:
         logger.debug(
-            "Computing feature normalization statistics (or loading from cache='{}').",
-            cache_path,
+            "Computing normalization stats from train set and saving to '{}'.",
+            stats_path,
         )
-        normalizer = fit_normalizer_from_dataset(
-            train_ds,
-            seq_length_key=seq_length_key,
-            cache_path=cache_path,
-        )
-        train_ds = NormalizedDataset(train_ds, normalizer)
-        val_ds = NormalizedDataset(val_ds, normalizer)
-        test_ds = NormalizedDataset(test_ds, normalizer)
-
-    return train_ds, val_ds, test_ds, normalizer
+        compute_dataset_stats(train_ds, stats_path)
+        train_ds = NormalizedDataset(train_ds, stats_path)
+        val_ds = NormalizedDataset(val_ds, stats_path)
+        test_ds = NormalizedDataset(test_ds, stats_path)
+        return train_ds, val_ds, test_ds, stats_path
+    return train_ds, val_ds, test_ds, None
 
 
 def collate_time_series_batch(
@@ -159,19 +153,13 @@ def build_datasets(cfg: DictConfig):
             preload_ram=ds_cfg.preload_ram,
         )
 
-        normalizer = None
-        if cfg.normalize:
-            # Normalize over (T,F); cache stats in root directory if provided.
-            cache_path = None
-            if ds_cfg.root is not None:
-                cache_path = str(Path(ds_cfg.root) / "breizhcrop_normalizer.npz")
-            normalizer = fit_normalizer_from_dataset(
-                train_ds,
-                cache_path=cache_path,
-            )
-            train_ds = NormalizedDataset(train_ds, normalizer)
-            val_ds = NormalizedDataset(val_ds, normalizer)
-            test_ds = NormalizedDataset(test_ds, normalizer)
+        stats_path = None
+        if cfg.normalize and ds_cfg.root is not None:
+            stats_path = str(Path(ds_cfg.root) / "breizhcrop_normalizer_stats.json")
+            compute_dataset_stats(train_ds, stats_path)
+            train_ds = NormalizedDataset(train_ds, stats_path)
+            val_ds = NormalizedDataset(val_ds, stats_path)
+            test_ds = NormalizedDataset(test_ds, stats_path)
 
         seq_length_key = None
 
@@ -183,15 +171,15 @@ def build_datasets(cfg: DictConfig):
             target_column=ds_cfg.target_column,
             aggregate=getattr(ds_cfg, "aggregate", None),
         )
-        cache_path = str(
-            Path(ds_cfg.meteo_npz_path).parent / "phenology_normalizer.npz"
+        stats_path = str(
+            Path(ds_cfg.meteo_npz_path).parent / "phenology_normalizer_stats.json"
         )
-        train_ds, val_ds, test_ds, normalizer = wrap_and_split_time_series_dataset(
+        train_ds, val_ds, test_ds, _ = wrap_and_split_time_series_dataset(
             base_ds,
             ds_cfg.split,
             normalize=cfg.normalize,
             seq_length_key=None,
-            cache_path=cache_path,
+            stats_path=stats_path,
         )
         seq_length_key = None
 
@@ -203,15 +191,15 @@ def build_datasets(cfg: DictConfig):
             target_column=ds_cfg.target_column,
         )
         seq_length_key = "seq_length" if ds_cfg.use_seq_length else None
-        cache_path = str(
-            Path(ds_cfg.npz_path).parent / "yieldmapping_normalizer.npz"
+        stats_path = str(
+            Path(ds_cfg.npz_path).parent / "yieldmapping_normalizer_stats.json"
         )
-        train_ds, val_ds, test_ds, normalizer = wrap_and_split_time_series_dataset(
+        train_ds, val_ds, test_ds, _ = wrap_and_split_time_series_dataset(
             base_ds,
             ds_cfg.split,
             normalize=cfg.normalize,
             seq_length_key=seq_length_key,
-            cache_path=cache_path,
+            stats_path=stats_path,
         )
 
     elif name == "cybench":

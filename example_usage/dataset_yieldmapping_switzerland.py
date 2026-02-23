@@ -21,6 +21,7 @@ from torch.utils.data import DataLoader
 
 from cropbench.datasets import YieldMappingDataset
 from cropbench.datasets.processing import TemporalAggregationDataset
+from cropbench.transforms import compute_dataset_stats, NormalizedDataset, load_dataset_stats
 
 
 def main():
@@ -46,6 +47,12 @@ def main():
     )
 
     weekly = TemporalAggregationDataset(dataset, freq='weekly')
+    compute_dataset_stats(weekly, "data/train_normalizer_stats.json")
+    normalized = NormalizedDataset(weekly, "data/train_normalizer_stats.json")
+
+    stats = load_dataset_stats("data/train_normalizer_stats.json")
+    print(stats)
+    
     print(f"Weekly size: {len(weekly)}")
     print(f"Weekly sequence length: {weekly.sequence_length}")
     print(f"Weekly number of features: {weekly.num_features}")
