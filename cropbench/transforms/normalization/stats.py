@@ -53,6 +53,7 @@ def compute_dataset_stats(
     max_samples: Optional[int] = None,
     eps: float = DEFAULT_EPS,
     feature_axis: int = 0,
+    force_recompute: bool = False,
 ) -> Path:
     """
     Compute per-feature mean and std by iterating over the dataset, then save to a JSON file.
@@ -66,7 +67,7 @@ def compute_dataset_stats(
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
+    if path.is_file() and not force_recompute:
         logger.debug("Stats file already exists at '{}'; skipping recompute.", path)
         return path
 
@@ -112,6 +113,12 @@ def compute_dataset_stats(
         else:
             v_np = _to_numpy(x)
             update_key("__single__", v_np)
+
+    # Log final counts to verify how many observations were accumulated per key
+    logger.debug(
+        "Normalization stats counts per key: {}",
+        {k: float(v["count"]) for k, v in accum.items()},
+    )
 
     # Convert to mean and std
     out: Dict[str, Any] = {"eps": eps, "feature_axis": feature_axis}

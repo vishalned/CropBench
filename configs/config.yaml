@@ -1,5 +1,5 @@
 defaults:
-- dataset: breizhcrop
+- dataset: yieldmapping
 - model: rf
 - trainer: default
 - override hydra/job_logging: custom
@@ -8,11 +8,16 @@ defaults:
 seed: 42
 task: regression
 preprocessing:
-  spatial_flatten: false
-  temporal_freq: weekly
-  temporal_strategy: mean
-  normalize_stats_path: null
-normalize: true
+  spatial:
+    use_spatial_flatten: false
+  temporal:
+    use_temporal_freq: weekly
+    use_temporal_strategy: mean
+  normalize:
+    use_normalize: true
+    normalize_stats_path: null
+    force_recompute: false # set to true to recompute the stats
+
 num_workers: 4
 batch_size: 32
 log_level: DEBUG

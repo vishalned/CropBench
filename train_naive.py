@@ -36,18 +36,18 @@ def collect_sequences(ds):
 
 
 def apply_preprocessing(ds, cfg):
-    pp = cfg.preprocessing
-    if pp.get("spatial_flatten"):
+    spatial_cfg, temporal_cfg, normalize_cfg = cfg.preprocessing.spatial, cfg.preprocessing.temporal, cfg.preprocessing.normalize
+    if spatial_cfg.get("use_spatial_flatten"):
         ds = SpatialFlatteningDataset(ds)
-    if pp.get("temporal_freq"):
-        ds = TemporalAggregationDataset(ds, freq=pp.temporal_freq)
-    if cfg.get("normalize"):
+    if temporal_cfg.get("use_temporal_freq"):
+        ds = TemporalAggregationDataset(ds, freq=temporal_cfg.get("use_temporal_freq"))
+    if normalize_cfg.get("use_normalize"):
         # Logic to get/compute stats
         # if the stats_path is not set, use the root of the dataset
-        if pp.normalize_stats_path is None:
-            pp.normalize_stats_path = Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
-        compute_dataset_stats(ds, path=str(pp.normalize_stats_path))
-        ds = NormalizedDataset(ds, stats_path=str(pp.normalize_stats_path))
+        if normalize_cfg.get("normalize_stats_path") is None:
+            normalize_cfg.normalize_stats_path = Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
+        compute_dataset_stats(ds, path=str(normalize_cfg.get("normalize_stats_path")), force_recompute=normalize_cfg.get("force_recompute"))
+        ds = NormalizedDataset(ds, stats_path=str(normalize_cfg.normalize_stats_path))
     return ds
 
 @hydra.main(config_path="configs", config_name="config")
