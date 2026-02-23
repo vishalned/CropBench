@@ -372,6 +372,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         train_years: Optional[List[int]] = None,
         val_years: Optional[List[int]] = None,
         test_years: Optional[List[int]] = None,
+        preprocess: Optional[Dict[str, Any]] = None,
     ):
         self.root_dir = Path(root_dir)
         
@@ -476,6 +477,16 @@ class CYBenchYieldDataset(BaseCropDataset):
         self._feature_names = None
         self._max_season_window_length: Optional[int] = None
         self._aggregate_time_series_to: Optional[str] = None
+
+        # Optional CY-Bench style preprocessing based on config
+        if preprocess and preprocess.get("enabled", False):
+            self.preprocess_raw_data(
+                aggregate_time_series_to=preprocess.get(
+                    "aggregate_time_series_to", "dekad"
+                ),
+                max_season_window_length=preprocess.get("max_season_window_length"),
+                trim_to_365=preprocess.get("trim_to_365", True),
+            )
     
     def _load_data(self) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
         """Load data from CSV files."""

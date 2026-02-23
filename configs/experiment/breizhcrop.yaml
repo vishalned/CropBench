@@ -1,0 +1,23 @@
+# @package _global_
+defaults:
+  - override /dataset: breizhcrop
+  - override /model: rf
+  - override /trainer: naive 
+  - _self_
+
+seed: 42
+task: classification
+preprocessing:
+  spatial:
+    use_spatial_flatten: false
+  temporal:
+    use_temporal_freq: weekly
+    use_temporal_strategy: mean
+  normalize:
+    use_normalize: true
+    normalize_stats_path: null
+    force_recompute: false # set to true to recompute the stats
+
+log_level: DEBUG
+task_type: classification
+model_type: matrix

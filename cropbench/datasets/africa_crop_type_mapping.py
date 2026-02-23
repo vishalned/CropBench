@@ -8,7 +8,7 @@ crop type labels for semantic segmentation.
 
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 import numpy as np
 import pandas as pd
 import torch
@@ -126,6 +126,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         root_dir: str,
         country: str = 'ghana',
         split: str = 'train',
+        modalities: List[str] = ['s2'],
         resize_planet: bool = False,
         calculate_bands: bool = True,
         normalize: bool = True
@@ -134,7 +135,8 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         self._resize_planet = resize_planet
         self._calculate_bands = calculate_bands
         self._normalize = normalize
-        
+
+        self.modalities = modalities
         # Handle country name
         if country in ['official', 'ghana']:
             self._country = 'ghana'
@@ -207,42 +209,44 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         npy_file = self.root_dir / self._country / 'npy' / f'{self._country}_{loc_id}.npz'
         images = np.load(npy_file)
         
-        s1 = torch.from_numpy(images['s1'])
-        s2 = torch.from_numpy(images['s2'].astype(np.int32))
-        planet = torch.from_numpy(images['planet'].astype(np.int32))
+        result = {}
+        for modality in self.modalities:
+            if modality == 's1':
+                s1 = torch.from_numpy(images[modality])
+                if self._normalize:
+                    s1 = self._normalization(s1, 's1')
+                result[modality] = s1
+            elif modality == 's2':
+                s2 = torch.from_numpy(images[modality].astype(np.int32))
+                if self._normalize:
+                    s2 = self._normalization(s2, 's2')
+                if self._calculate_bands:
+                    ndvi_s2 = (s2[BANDS['s2']['10']['NIR']] - s2[BANDS['s2']['10']['RED']]) / \
+                              (s2[BANDS['s2']['10']['NIR']] + s2[BANDS['s2']['10']['RED']] + 1e-8)
+                    gcvi_s2 = (s2[BANDS['s2']['10']['NIR']] / (s2[BANDS['s2']['10']['GREEN']] + 1e-8)) - 1
+                    s2 = torch.cat((s2, torch.unsqueeze(ndvi_s2, 0), torch.unsqueeze(gcvi_s2, 0)), 0)
+                result[modality] = s2
+            elif modality == 'planet':
+                planet = torch.from_numpy(images[modality].astype(np.int32))
+                if self._resize_planet:
+                    planet = planet.permute(3, 0, 1, 2)
+                    planet = transforms.Resize(IMG_DIM)(planet)
+                    planet = planet.permute(1, 2, 3, 0)
+                else:
+                    planet = planet.permute(3, 0, 1, 2)
+                    planet = transforms.CenterCrop(PLANET_DIM)(planet)
+                    planet = planet.permute(1, 2, 3, 0)
+                if self._calculate_bands:
+                    ndvi_planet = (planet[BANDS['planet']['4']['NIR']] - planet[BANDS['planet']['4']['RED']]) / \
+                                  (planet[BANDS['planet']['4']['NIR']] + planet[BANDS['planet']['4']['RED']] + 1e-8)
+                    gcvi_planet = (planet[BANDS['planet']['4']['NIR']] / (planet[BANDS['planet']['4']['GREEN']] + 1e-8)) - 1
+                    planet = torch.cat((planet, torch.unsqueeze(ndvi_planet, 0), torch.unsqueeze(gcvi_planet, 0)), 0)
+                result[modality] = planet
+            else:
+                raise ValueError(f"Modality {modality} not recognized. Must be 's1', 's2', or 'planet'")
         
-        # Resize Planet if requested
-        if self._resize_planet:
-            planet = planet.permute(3, 0, 1, 2)
-            planet = transforms.Resize(IMG_DIM)(planet)
-            planet = planet.permute(1, 2, 3, 0)
-        else:
-            planet = planet.permute(3, 0, 1, 2)
-            planet = transforms.CenterCrop(PLANET_DIM)(planet)
-            planet = planet.permute(1, 2, 3, 0)
-        
-        # Calculate additional bands (NDVI, GCVI)
-        if self._calculate_bands:
-            ndvi_s2 = (s2[BANDS['s2']['10']['NIR']] - s2[BANDS['s2']['10']['RED']]) / \
-                      (s2[BANDS['s2']['10']['NIR']] + s2[BANDS['s2']['10']['RED']] + 1e-8)
-            ndvi_planet = (planet[BANDS['planet']['4']['NIR']] - planet[BANDS['planet']['4']['RED']]) / \
-                          (planet[BANDS['planet']['4']['NIR']] + planet[BANDS['planet']['4']['RED']] + 1e-8)
-            
-            gcvi_s2 = (s2[BANDS['s2']['10']['NIR']] / (s2[BANDS['s2']['10']['GREEN']] + 1e-8)) - 1
-            gcvi_planet = (planet[BANDS['planet']['4']['NIR']] / (planet[BANDS['planet']['4']['GREEN']] + 1e-8)) - 1
-        
-        # Normalize
-        if self._normalize:
-            s1 = self._normalization(s1, 's1')
-            s2 = self._normalization(s2, 's2')
-            planet = self._normalization(planet, 'planet')
-        
-        # Concatenate calculated bands
-        if self._calculate_bands:
-            s2 = torch.cat((s2, torch.unsqueeze(ndvi_s2, 0), torch.unsqueeze(gcvi_s2, 0)), 0)
-            planet = torch.cat((planet, torch.unsqueeze(ndvi_planet, 0), torch.unsqueeze(gcvi_planet, 0)), 0)
-        
-        return {'s1': s1, 's2': s2, 'planet': planet}
+        return result
+
     
     def _get_label(self, loc_id: str) -> torch.Tensor:
         """Load label tensor."""

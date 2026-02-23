@@ -38,10 +38,13 @@ def collect_sequences(ds):
 def apply_preprocessing(ds, cfg):
     spatial_cfg, temporal_cfg, normalize_cfg = cfg.preprocessing.spatial, cfg.preprocessing.temporal, cfg.preprocessing.normalize
     if spatial_cfg.get("use_spatial_flatten"):
+        logger.debug("Applying spatial flattening")
         ds = SpatialFlatteningDataset(ds)
     if temporal_cfg.get("use_temporal_freq"):
+        logger.debug("Applying temporal aggregation")
         ds = TemporalAggregationDataset(ds, freq=temporal_cfg.get("use_temporal_freq"))
     if normalize_cfg.get("use_normalize"):
+        logger.debug("Applying normalization")
         # Logic to get/compute stats
         # if the stats_path is not set, use the root of the dataset
         if normalize_cfg.get("normalize_stats_path") is None:
@@ -53,6 +56,7 @@ def apply_preprocessing(ds, cfg):
 @hydra.main(config_path="configs", config_name="config")
 def main(cfg: DictConfig) -> None:
 
+    print(OmegaConf.to_yaml(cfg))
     # remove any existing log handlers
     logger.remove()
     logger.add(stdout, level=str(cfg.log_level))
@@ -67,7 +71,7 @@ def main(cfg: DictConfig) -> None:
         ds = apply_preprocessing(ds, cfg)
         splits[s] = ds
 
-    model = instantiate(cfg.model)
+    model = instantiate(cfg.model, num_classes=ds.num_classes)
 
     if cfg.model_type == "matrix":
         X_train, y_train, _ = dataset_to_matrix(splits["train"])

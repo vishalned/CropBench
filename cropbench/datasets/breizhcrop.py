@@ -149,7 +149,7 @@ class BreizhCropDataset(BaseCropDataset):
         self.root_dir = root_dir
         init_kwargs = {'level': level, **kwargs}
         if root_dir is not None:
-            init_kwargs['root_dir'] = root_dir
+            init_kwargs['root'] = root_dir
         if preload_ram:
             init_kwargs['preload_ram'] = preload_ram
 
