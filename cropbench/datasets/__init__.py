@@ -6,14 +6,8 @@ from .base import BaseCropDataset
 from .breizhcrop import BreizhCropDataset
 from .africa_crop_type_mapping import AfricaCropTypeMappingDataset, AfricaSpatialFlatteningDataset, AfricaTemporalAggregationDataset
 from .cybench import CYBenchYieldDataset
-from .phenology_timeseries import (
-    PhenologyTimeSeriesConfig,
-    PhenologyTimeSeriesDataset,
-)
-from .yieldmapping_switzerland import (
-    YieldMappingConfig,
-    YieldMappingDataset,
-)
+from .phenology_timeseries import PhenologyTimeSeriesDataset
+from .yieldmapping_switzerland import YieldMappingDataset
 from .processing import SpatialFlatteningDataset, TemporalAggregationDataset
 
 __all__ = [
@@ -21,9 +15,7 @@ __all__ = [
     "BreizhCropDataset",
     "AfricaCropTypeMappingDataset",
     "CYBenchYieldDataset",
-    "PhenologyTimeSeriesConfig",
     "PhenologyTimeSeriesDataset",
-    "YieldMappingConfig",
     "YieldMappingDataset",
     "AfricaSpatialFlatteningDataset",
     "AfricaTemporalAggregationDataset",

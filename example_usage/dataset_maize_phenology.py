@@ -17,13 +17,13 @@ which creates:
 import torch
 from torch.utils.data import DataLoader
 
-from cropbench.datasets import PhenologyTimeSeriesConfig, PhenologyTimeSeriesDataset
+from cropbench.datasets import PhenologyTimeSeriesDataset
 from cropbench.datasets.processing import TemporalAggregationDataset
 
 
 def main():
-    # Configure dataset paths
-    cfg = PhenologyTimeSeriesConfig(
+    print("Loading maize phenology dataset (PEP725 maize_DE + OpenMeteo)...")
+    dataset = PhenologyTimeSeriesDataset(
         meteo_npz_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz",
         phenology_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv",
         target_column="target_doy",
@@ -31,8 +31,24 @@ def main():
         # aggregate="week",       # optional: aggregate to weekly means
     )
 
-    print("Loading maize phenology dataset (PEP725 maize_DE + OpenMeteo)...")
-    dataset = PhenologyTimeSeriesDataset(cfg)
+    val_dataset = PhenologyTimeSeriesDataset(
+        meteo_npz_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz",
+        phenology_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv",
+        target_column="target_doy",
+        split="val",
+    )
+    test_dataset = PhenologyTimeSeriesDataset(
+        meteo_npz_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz",
+        phenology_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv",
+        target_column="target_doy",
+        split="test",
+    )
+
+    print(f"Train size: {len(dataset)}")
+    print(f"Val size: {len(val_dataset)}")
+    print(f"Test size: {len(test_dataset)}")
+
+    
     weekly = TemporalAggregationDataset(dataset, freq='weekly')
 
     print(f"Dataset size (N): {len(dataset)}")

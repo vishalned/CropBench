@@ -30,7 +30,6 @@ The dataset returns:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 
@@ -41,34 +40,6 @@ import torch
 from .base import BaseCropDataset
 
 
-@dataclass
-class PhenologyTimeSeriesConfig:
-    """
-    Configuration for a generic phenology time-series dataset.
-
-    Attributes
-    ----------
-    meteo_npz_path:
-        Path to a ``.npz`` file containing:
-            - ``X``: object array of length N, where each element is a (T, F) array
-              (all sequences truncated to common length T)
-            - ``dates``: object array of length N, where each element is a (T,) array
-            - optional extra 1D arrays of length N (e.g. field_id, year, crop_name)
-
-    phenology_csv_path:
-        Path to a CSV file with N rows (one per sample). Must contain the
-        target column and may contain additional metadata columns.
-
-    target_column:
-        Name of the column in the CSV that contains the target value
-        (e.g. DOY of a phenological stage).
-    """
-
-    meteo_npz_path: str
-    phenology_csv_path: str
-    target_column: str = "target_doy"
-
-
 class PhenologyTimeSeriesDataset(BaseCropDataset):
     """
     Generic phenology time-series dataset for CropBench.
@@ -76,78 +47,63 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
     - Works for maize or any other crop / region as long as you provide
       appropriately preprocessed ``X`` and phenology targets.
     - Treats the problem as regression (e.g. predict DOY or index of a stage).
+
+    Parameters
+    ----------
+    meteo_npz_path
+        Path to a ``.npz`` file with ``X`` (object array of (T,F) arrays),
+        ``dates``, and optional 1D metadata arrays (e.g. field_id, year).
+    phenology_csv_path
+        Path to CSV with N rows aligned to the npz; must contain target_column.
+    target_column
+        Name of the CSV column for the target value (e.g. DOY).
+    split
+        ``"train"``, ``"val"``, or ``"test"``. Years are sorted chronologically
+        and assigned to train (~70%), val (~15%), test (~15%).
+    aggregate
+        Optional; reserved for future use (e.g. weekly aggregation). Ignored if set.
     """
 
-    def __init__(self, config: PhenologyTimeSeriesConfig) -> None:
-        self.config = config
+    def __init__(
+        self,
+        meteo_npz_path: str,
+        phenology_csv_path: str,
+        target_column: str = "target_doy",
+        split: str = "train",
+        aggregate: Optional[str] = None,
+    ) -> None:
+        self._target_column = target_column
 
         # ------------------------------------------------------------------
         # Load time-series features from .npz
         # ------------------------------------------------------------------
-        meteo_path = Path(config.meteo_npz_path)
+        meteo_path = Path(meteo_npz_path)
         if not meteo_path.is_file():
             raise FileNotFoundError(f"Meteo npz file not found: {meteo_path}")
 
         # allow_pickle=True is needed because metadata arrays (e.g. crop_name)
         # may be stored as object/string arrays in the .npz file.
         npz = np.load(meteo_path, allow_pickle=True)
-        if "X" not in npz:
-            raise KeyError(
-                f"Meteo npz file '{meteo_path}' must contain an object array 'X' "
-                f"where each element is a (T_i, F) array (variable-length sequences)."
-            )
 
         X = npz["X"]
-        if X.dtype != object:
-            raise ValueError(
-                f"Expected X to be an object array (variable-length sequences), "
-                f"got dtype {X.dtype}. Please regenerate the NPZ file with the updated preprocessing."
-            )
-        
-        self._N = len(X)
-        if self._N == 0:
-            raise ValueError("X array is empty")
-        
-        # Infer F from first sample
-        first_sample = X[0]
-        if first_sample.ndim != 2:
-            raise ValueError(
-                f"Expected each X[i] to have shape (T_i, F), got shape {first_sample.shape}"
-            )
-        self._F = first_sample.shape[1]
-        
-        # Store as object array (will convert to tensors in __getitem__)
+        self._N = len(X)  # number of samples
+        self._F = X[0].shape[1]  # number of features
         self._X = X
-
-        # Store dates array (object array of variable-length date arrays)
-        if "dates" not in npz:
-            raise KeyError(
-                f"NPZ file '{meteo_path}' must contain a 'dates' array. "
-                "Please regenerate the NPZ file with the updated preprocessing."
-            )
         self._dates = npz["dates"]
-        if len(self._dates) != self._N:
-            raise ValueError(
-                f"Mismatch: X has {self._N} samples but dates has {len(self._dates)}"
-            )
-
-        # Store any additional metadata arrays from the npz (field_id, year, etc.)
-        self._npz_metadata: Dict[str, np.ndarray] = {
-            k: v for k, v in npz.items() if k not in ["X", "dates"]
-        }
+        self._npz_metadata = {k: v for k, v in npz.items() if k not in ["X", "dates"]}
 
         # ------------------------------------------------------------------
         # Load phenology targets from CSV
         # ------------------------------------------------------------------
-        csv_path = Path(config.phenology_csv_path)
+        csv_path = Path(phenology_csv_path)
         if not csv_path.is_file():
             raise FileNotFoundError(f"Phenology CSV file not found: {csv_path}")
 
         df = pd.read_csv(csv_path)
-        if config.target_column not in df.columns:
+        if target_column not in df.columns:
             raise KeyError(
                 f"Phenology CSV '{csv_path}' must contain column "
-                f"'{config.target_column}' (target value). "
+                f"'{target_column}' (target value). "
                 f"Available columns: {list(df.columns)}"
             )
 
@@ -157,11 +113,43 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
                 f"(len={len(df)}). Ensure they are aligned row-wise."
             )
 
-        target_values = df[config.target_column].to_numpy()
+        target_values = df[target_column].to_numpy()
         self._y = torch.as_tensor(target_values, dtype=torch.float32)
 
         # Keep the full DataFrame for extras; we'll expose non-target columns
         self._df = df
+
+        # Yearly split: first years = train, then val, then test (chronological)
+        if "year" not in df.columns:
+            raise ValueError(
+                "Phenology CSV must contain a 'year' column for train/val/test split."
+            )
+        years = df["year"].to_numpy()
+        unique_years = np.unique(years)
+        unique_years.sort()
+        n_years = len(unique_years)
+        n_train = max(1, int(0.7 * n_years))
+        n_val = max(0, int(0.15 * n_years))
+        n_test = n_years - n_train - n_val
+        if n_test < 0:
+            n_test = 0
+            n_val = n_years - n_train
+        train_years = set(unique_years[:n_train])
+        val_years = set(unique_years[n_train : n_train + n_val])
+        test_years = set(unique_years[n_train + n_val :])
+        split_lower = split.lower()
+        if split_lower == "train":
+            year_set = train_years
+        elif split_lower == "val":
+            year_set = val_years
+        elif split_lower == "test":
+            year_set = test_years
+        else:
+            raise ValueError(
+                f"split must be 'train', 'val', or 'test', got {split!r}"
+            )
+        self._indices = np.nonzero(np.isin(years, list(year_set)))[0]
+        self._N_split = len(self._indices)
 
         # For regression we conventionally say "1 class" so generic code works
         self._num_classes: Optional[int] = 1
@@ -172,31 +160,32 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
     # ------------------------------------------------------------------
 
     def __len__(self) -> int:
-        return self._N
+        return self._N_split
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
-        if idx < 0 or idx >= self._N:
-            raise IndexError(f"Index {idx} out of range for dataset of size {self._N}")
+        if idx < 0 or idx >= self._N_split:
+            raise IndexError(f"Index {idx} out of range for dataset of size {self._N_split}")
+        real_idx = int(self._indices[idx])
 
         # Get sequence: (T, F) - all sequences are truncated to common length T
-        x_np = self._X[idx]
+        x_np = self._X[real_idx]
         T = x_np.shape[0]
         
         # Transpose to (F, T) to match time-last convention
         x = torch.from_numpy(x_np.T).float()  # (F, T)
         
-        y = self._y[idx]  # scalar
+        y = self._y[real_idx]  # scalar
 
         # Build extras from phenology CSV (all columns except the target)
-        row = self._df.iloc[idx]
+        row = self._df.iloc[real_idx]
         extras: Dict[str, Any] = {}
         for col in self._df.columns:
-            if col == self.config.target_column:
+            if col == self._target_column:
                 continue
             extras[col] = row[col]
 
         # Add dates
-        dates_np = self._dates[idx]
+        dates_np = self._dates[real_idx]
         if len(dates_np) != T:
             raise ValueError(
                 f"Mismatch: sample {idx} has {T} timesteps but {len(dates_np)} dates"
@@ -206,7 +195,7 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         # Add any npz 1D metadata arrays (e.g. field_id, year, crop_name) if present
         for key, arr in self._npz_metadata.items():
             if arr.ndim == 1 and len(arr) == self._N:
-                value = arr[idx]
+                value = arr[real_idx]
                 # Safely convert NumPy scalar types to Python scalars, but leave
                 # plain Python strings / objects as-is.
                 if isinstance(value, np.generic):
@@ -230,8 +219,11 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         Returns the fixed sequence length T (all sequences are truncated to this length).
         """
         if not hasattr(self, '_seq_length'):
-            # All sequences should have the same length after truncation
-            self._seq_length = self._X[0].shape[0]
+            # All sequences have the same length after truncation
+            if self._N_split > 0:
+                self._seq_length = self._X[int(self._indices[0])].shape[0]
+            else:
+                self._seq_length = 0
         return self._seq_length
 
     @property

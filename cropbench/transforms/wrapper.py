@@ -22,7 +22,7 @@ class NormalizedDataset:
     consistent normalization.
 
     Example:
-        train_ds = PhenologyTimeSeriesDataset(config)
+        train_ds = PhenologyTimeSeriesDataset(meteo_npz_path="...", phenology_csv_path="...")
         normalizer = fit_normalizer_from_dataset(train_ds)
         train_ds = NormalizedDataset(train_ds, normalizer)
         val_ds = NormalizedDataset(val_ds, normalizer)

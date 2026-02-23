@@ -236,14 +236,13 @@ The `YieldMappingDataset` is a thin wrapper around the NPZ/CSV pair:
 ### Example
 
 ```python
-from cropbench.datasets import YieldMappingConfig, YieldMappingDataset
+from cropbench.datasets import YieldMappingDataset
 
-cfg = YieldMappingConfig(
+ds = YieldMappingDataset(
     npz_path="data/yieldmapping_ww_timeseries.npz",
     targets_csv_path="data/yieldmapping_ww_targets.csv",
     target_column="yield",
 )
-ds = YieldMappingDataset(cfg)
 
 print("N, T, F:", len(ds), ds.sequence_length, ds.num_features)
 

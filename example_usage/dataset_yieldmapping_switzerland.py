@@ -19,20 +19,31 @@ which creates:
 import torch
 from torch.utils.data import DataLoader
 
-from cropbench.datasets import YieldMappingConfig, YieldMappingDataset
+from cropbench.datasets import YieldMappingDataset
 from cropbench.datasets.processing import TemporalAggregationDataset
 
 
 def main():
-    # Configure dataset paths
-    cfg = YieldMappingConfig(
+    print("Loading Swiss yield mapping dataset (winter wheat)...")
+    dataset = YieldMappingDataset(
         npz_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_timeseries.npz",
         targets_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_targets.csv",
         target_column="yield",
+        split="train",
     )
 
-    print("Loading Swiss yield mapping dataset (winter wheat)...")
-    dataset = YieldMappingDataset(cfg)
+    val_dataset = YieldMappingDataset(
+        npz_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_timeseries.npz",
+        targets_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_targets.csv",
+        target_column="yield",
+        split="val",
+    )
+    test_dataset = YieldMappingDataset(
+        npz_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_timeseries.npz",
+        targets_csv_path="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping/yieldmapping_ww_targets.csv",
+        target_column="yield",
+        split="test",
+    )
 
     weekly = TemporalAggregationDataset(dataset, freq='weekly')
     print(f"Weekly size: {len(weekly)}")

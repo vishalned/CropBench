@@ -40,14 +40,13 @@ cloud-free observations).
 
 You can then instantiate:
 
-    from cropbench.datasets import YieldMappingConfig, YieldMappingDataset
+    from cropbench.datasets import YieldMappingDataset
 
-    cfg = YieldMappingConfig(
+    ds = YieldMappingDataset(
         npz_path="data/yieldmapping_ww_timeseries.npz",
         targets_csv_path="data/yieldmapping_ww_targets.csv",
         target_column="yield",
     )
-    ds = YieldMappingDataset(cfg)
 
 Run this script (from the repo root) in the **cloud-free yearly combined** mode as:
 

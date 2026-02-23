@@ -1,5 +1,5 @@
 """
-Yield mapping time-series dataset for Switzerland (cereals and winter wheat).
+Yield mapping time-series dataset for Switzerland (cereals and winter wheat). 2017-2021 (both included).
 
 This is a light-weight wrapper around the external dataset from:
 
@@ -61,7 +61,6 @@ Each ``__getitem__`` call returns:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 
@@ -72,33 +71,6 @@ import torch
 from .base import BaseCropDataset
 
 
-@dataclass
-class YieldMappingConfig:
-    """
-    Configuration for the Swiss yield mapping time-series dataset.
-
-    Attributes
-    ----------
-    npz_path:
-        Path to a ``.npz`` file containing:
-            - ``X``: object array of length N, where each element is a (T_i, F) array
-            - ``dates``: object array of length N, where each element is a (T_i,) array
-            - optional extra 1D arrays of length N (e.g. coord_id, FID, harvest_year)
-
-    targets_csv_path:
-        Path to a CSV file with N rows (one per sample). Must contain the
-        yield column and may contain additional metadata columns.
-
-    target_column:
-        Name of the column in the CSV that contains the yield value
-        (e.g. ``yield``). This is treated as a regression target.
-    """
-
-    npz_path: str
-    targets_csv_path: str
-    target_column: str = "yield"
-
-
 class YieldMappingDataset(BaseCropDataset):
     """
     Pixel-level yield mapping dataset for cereals / winter wheat in Switzerland.
@@ -106,79 +78,63 @@ class YieldMappingDataset(BaseCropDataset):
     This is a regression dataset: predict pixel-level yield from S2-based
     time-series features (optionally including weather covariates, depending
     on how the preprocessing was done).
+
+    Parameters
+    ----------
+    npz_path
+        Path to ``.npz`` with ``X`` (object array of (T_i,F) arrays), ``dates``,
+        and optional 1D metadata (e.g. coord_id, FID, harvest_year).
+    targets_csv_path
+        Path to CSV with N rows; must contain target_column and optionally harvest_year.
+    target_column
+        Name of the CSV column for the yield value.
+    split
+        ``"train"`` (2017–2019), ``"val"`` (2020), or ``"test"`` (2021).
     """
 
-    def __init__(self, config: YieldMappingConfig) -> None:
-        self.config = config
+    # Yearly split: train = 2017, 2018, 2019; val = 2020; test = 2021
+    TRAIN_YEARS = (2017, 2018, 2019)
+    VAL_YEARS = (2020,)
+    TEST_YEARS = (2021,)
+
+    def __init__(
+        self,
+        npz_path: str,
+        targets_csv_path: str,
+        target_column: str = "yield",
+        split: str = "train",
+    ) -> None:
+        self._target_column = target_column
 
         # ------------------------------------------------------------------
         # Load time-series features from .npz
         # ------------------------------------------------------------------
-        npz_path = Path(config.npz_path)
-        if not npz_path.is_file():
-            raise FileNotFoundError(f"Yieldmapping npz file not found: {npz_path}")
+        npz_path_p = Path(npz_path)
+        if not npz_path_p.is_file():
+            raise FileNotFoundError(f"Yieldmapping npz file not found: {npz_path_p}")
 
         # allow_pickle=True because some metadata arrays may be object/string
-        npz = np.load(npz_path, allow_pickle=True)
-        if "X" not in npz:
-            raise KeyError(
-                f"Yieldmapping npz file '{npz_path}' must contain an object array 'X' "
-                f"where each element is a (T_i, F) array (variable-length sequences)."
-            )
+        npz = np.load(npz_path_p, allow_pickle=True)
 
         X = npz["X"]
-        if X.dtype != object:
-            raise ValueError(
-                f"Expected X to be an object array (variable-length sequences), "
-                f"got dtype {X.dtype}. Please regenerate the NPZ file with the updated preprocessing."
-            )
-        
         self._N = len(X)
-        if self._N == 0:
-            raise ValueError("X array is empty")
-        
-        # Infer F from first sample
-        first_sample = X[0]
-        if first_sample.ndim != 2:
-            raise ValueError(
-                f"Expected each X[i] to have shape (T_i, F), got shape {first_sample.shape}"
-            )
-        self._F = first_sample.shape[1]
-        
-        # Store as list of numpy arrays (will convert to tensors in __getitem__)
+        self._F = X[0].shape[1]
         self._X = X
-
-        # Store dates array (object array of variable-length date arrays)
-        if "dates" not in npz:
-            raise KeyError(
-                f"NPZ file '{npz_path}' must contain a 'dates' array. "
-                "Please regenerate the NPZ file with the updated preprocessing."
-            )
         self._dates = npz["dates"]
-        if len(self._dates) != self._N:
-            raise ValueError(
-                f"Mismatch: X has {self._N} samples but dates has {len(self._dates)}"
-            )
-        
-        # Store any additional metadata arrays from the npz (coord_id, FID, etc.)
-        # Note: this may include 1D per-sample arrays (length N) as well as
-        # global metadata such as `feature_names` (length F).
-        self._npz_metadata: Dict[str, np.ndarray] = {
-            k: v for k, v in npz.items() if k not in ["X", "dates"]
-        }
+        self._npz_metadata = {k: v for k, v in npz.items() if k not in ["X", "dates"]}
 
         # ------------------------------------------------------------------
         # Load yield targets from CSV
         # ------------------------------------------------------------------
-        csv_path = Path(config.targets_csv_path)
+        csv_path = Path(targets_csv_path)
         if not csv_path.is_file():
             raise FileNotFoundError(f"Yieldmapping targets CSV not found: {csv_path}")
 
         df = pd.read_csv(csv_path)
-        if config.target_column not in df.columns:
+        if target_column not in df.columns:
             raise KeyError(
                 f"Targets CSV '{csv_path}' must contain column "
-                f"'{config.target_column}' (yield value). "
+                f"'{target_column}' (yield value). "
                 f"Available columns: {list(df.columns)}"
             )
 
@@ -188,11 +144,31 @@ class YieldMappingDataset(BaseCropDataset):
                 f"(len={len(df)}). Ensure they are aligned row-wise."
             )
 
-        target_values = df[config.target_column].to_numpy()
+        target_values = df[target_column].to_numpy()
         self._y = torch.as_tensor(target_values, dtype=torch.float32)
 
         # Keep full DataFrame for extras; we'll expose non-target columns
         self._df = df
+
+        # Yearly split: filter indices by harvest_year
+        if "harvest_year" not in df.columns:
+            raise ValueError(
+                "Targets CSV must contain 'harvest_year' for train/val/test split."
+            )
+        years = df["harvest_year"].to_numpy()
+        split_lower = split.lower()
+        if split_lower == "train":
+            year_set = set(self.TRAIN_YEARS)
+        elif split_lower == "val":
+            year_set = set(self.VAL_YEARS)
+        elif split_lower == "test":
+            year_set = set(self.TEST_YEARS)
+        else:
+            raise ValueError(
+                f"split must be 'train', 'val', or 'test', got {split!r}"
+            )
+        self._indices = np.nonzero(np.isin(years, list(year_set)))[0]
+        self._N_split = len(self._indices)
 
         # For regression, we conventionally say "1 class" so generic code works
         self._num_classes: Optional[int] = 1
@@ -202,31 +178,32 @@ class YieldMappingDataset(BaseCropDataset):
     # ------------------------------------------------------------------
 
     def __len__(self) -> int:
-        return self._N
+        return self._N_split
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
-        if idx < 0 or idx >= self._N:
-            raise IndexError(f"Index {idx} out of range for dataset of size {self._N}")
+        if idx < 0 or idx >= self._N_split:
+            raise IndexError(f"Index {idx} out of range for dataset of size {self._N_split}")
+        real_idx = int(self._indices[idx])
 
         # Get variable-length sequence: (T_i, F)
-        x_np = self._X[idx]
+        x_np = self._X[real_idx]
         T_i = x_np.shape[0]
         
         # Transpose to (F, T_i) to match time-last convention
         x = torch.from_numpy(x_np.T).float()  # (F, T_i)
         
-        y = self._y[idx]  # scalar
+        y = self._y[real_idx]  # scalar
 
         # Build extras from CSV (all columns except the target)
-        row = self._df.iloc[idx]
+        row = self._df.iloc[real_idx]
         extras: Dict[str, Any] = {}
         for col in self._df.columns:
-            if col == self.config.target_column:
+            if col == self._target_column:
                 continue
             extras[col] = row[col]
 
         # Add dates
-        dates_np = self._dates[idx]
+        dates_np = self._dates[real_idx]
         if len(dates_np) != T_i:
             raise ValueError(
                 f"Mismatch: sample {idx} has {T_i} timesteps but {len(dates_np)} dates"
@@ -242,7 +219,7 @@ class YieldMappingDataset(BaseCropDataset):
                 # Global 1D array of length F
                 extras[key] = list(arr)
             elif arr.ndim == 1 and len(arr) == self._N:
-                value = arr[idx]
+                value = arr[real_idx]
                 # Convert NumPy scalar types to Python scalars, leave plain strings as-is
                 if isinstance(value, np.generic):
                     value = value.item()
@@ -268,9 +245,9 @@ class YieldMappingDataset(BaseCropDataset):
         own actual length accessible via ``x.shape[-1]`` or ``len(extras['dates'])``.
         """
         if not hasattr(self, '_max_seq_length'):
-            # Compute max length on first access (iterate through all samples)
+            # Compute max length on first access (over this split's samples)
             max_len = 0
-            for i in range(self._N):
+            for i in self._indices:
                 max_len = max(max_len, self._X[i].shape[0])
             self._max_seq_length = max_len
         return self._max_seq_length

@@ -31,6 +31,7 @@ class TemporalAggregationDataset(Dataset):
     this wrapper aggregates along that axis into **calendar-aligned buckets**,
     replacing T with B where B depends on `freq`:
 
+    - freq='daily'    -> 365 buckets (one per calendar day; day-of-year 0..364)
     - freq='weekly'   -> 52 buckets (~1 per week)
     - freq='biweekly' -> 26 buckets (~2 weeks per bucket)
     - freq='monthly'  -> 12 buckets (calendar months)
@@ -54,9 +55,9 @@ class TemporalAggregationDataset(Dataset):
         dates_key: str = "dates",
         strategy: str = "mean",
     ):
-        if freq not in {"weekly", "biweekly", "monthly", "dekad"}:
+        if freq not in {"daily", "weekly", "biweekly", "monthly", "dekad"}:
             raise ValueError(
-                f"freq must be one of 'weekly', 'biweekly', 'monthly', 'dekad', got {freq!r}"
+                f"freq must be one of 'daily', 'weekly', 'biweekly', 'monthly', 'dekad', got {freq!r}"
             )
         if strategy not in {"mean", "max", "min", "sum", "median"}:
             raise ValueError(
@@ -91,6 +92,8 @@ class TemporalAggregationDataset(Dataset):
         Sequence length AFTER aggregation (number of time buckets).
         """
         # Fixed by freq
+        if self.freq == "daily":
+            return 365
         if self.freq == "weekly":
             return 52
         if self.freq == "biweekly":
@@ -131,7 +134,7 @@ class TemporalAggregationDataset(Dataset):
             bucket_indices = (months - 1).astype(np.int64)
             num_buckets = 12
         else:
-            # Convert to day-of-year (0..365) using numpy datetime
+            # Convert to day-of-year (0..364 or 0..365 for leap years) using numpy datetime
             date_strs = [
                 f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
                 for y, m, d in zip(years, months, days)
@@ -142,20 +145,27 @@ class TemporalAggregationDataset(Dataset):
             year_start = np.datetime64(f"{year0:04d}-01-01")
             day_of_year = (dates_array - year_start).astype("timedelta64[D]").astype(int)
 
-            if self.freq == "weekly":
+            if self.freq == "daily":
+                # 365 buckets: day-of-year 0..364; clip so leap-day (365) maps to 364
+                num_buckets = 365
+                bucket_indices = np.clip(day_of_year, 0, num_buckets - 1).astype(np.int64)
+            elif self.freq == "weekly":
                 width = 7
                 num_buckets = 52
+                bucket_indices = (day_of_year // width).astype(np.int64)
+                bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
             elif self.freq == "biweekly":
                 width = 14
                 num_buckets = 26
+                bucket_indices = (day_of_year // width).astype(np.int64)
+                bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
             elif self.freq == "dekad":
                 width = 10
                 num_buckets = 36
+                bucket_indices = (day_of_year // width).astype(np.int64)
+                bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
             else:
                 raise RuntimeError(f"Unsupported freq: {self.freq}")
-
-            bucket_indices = (day_of_year // width).astype(np.int64)
-            bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
 
         return bucket_indices, num_buckets
 

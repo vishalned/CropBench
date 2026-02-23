@@ -21,9 +21,7 @@ from cropbench.datasets import (
     BreizhCropDataset,
     CYBenchYieldDataset,
     AfricaCropTypeMappingDataset,
-    PhenologyTimeSeriesConfig,
     PhenologyTimeSeriesDataset,
-    YieldMappingConfig,
     YieldMappingDataset,
 )
 from cropbench.transforms import (
@@ -180,12 +178,10 @@ def build_datasets(cfg: DictConfig):
     elif name == "phenology":
         logger.debug("Building PhenologyTimeSeriesDataset from '{}'.", ds_cfg.meteo_npz_path)
         base_ds = PhenologyTimeSeriesDataset(
-            PhenologyTimeSeriesConfig(
-                meteo_npz_path=ds_cfg.meteo_npz_path,
-                phenology_csv_path=ds_cfg.phenology_csv_path,
-                target_column=ds_cfg.target_column,
-                aggregate=ds_cfg.aggregate,
-            )
+            meteo_npz_path=ds_cfg.meteo_npz_path,
+            phenology_csv_path=ds_cfg.phenology_csv_path,
+            target_column=ds_cfg.target_column,
+            aggregate=getattr(ds_cfg, "aggregate", None),
         )
         cache_path = str(
             Path(ds_cfg.meteo_npz_path).parent / "phenology_normalizer.npz"
@@ -202,11 +198,9 @@ def build_datasets(cfg: DictConfig):
     elif name == "yieldmapping":
         logger.debug("Building YieldMappingDataset from '{}'.", ds_cfg.npz_path)
         base_ds = YieldMappingDataset(
-            YieldMappingConfig(
-                npz_path=ds_cfg.npz_path,
-                targets_csv_path=ds_cfg.targets_csv_path,
-                target_column=ds_cfg.target_column,
-            )
+            npz_path=ds_cfg.npz_path,
+            targets_csv_path=ds_cfg.targets_csv_path,
+            target_column=ds_cfg.target_column,
         )
         seq_length_key = "seq_length" if ds_cfg.use_seq_length else None
         cache_path = str(

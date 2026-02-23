@@ -32,14 +32,13 @@ This script is meant as a one-off utility:
 
 You can then instantiate:
 
-    from cropbench.datasets import PhenologyTimeSeriesConfig, PhenologyTimeSeriesDataset
+    from cropbench.datasets import PhenologyTimeSeriesDataset
 
-    cfg = PhenologyTimeSeriesConfig(
+    ds = PhenologyTimeSeriesDataset(
         meteo_npz_path="data/maize_de_meteo.npz",
         phenology_csv_path="data/maize_de_phenology.csv",
         target_column="target_doy",
     )
-    ds = PhenologyTimeSeriesDataset(cfg)
 
 Run this script (from the repo root) as:
 

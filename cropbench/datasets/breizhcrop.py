@@ -93,7 +93,7 @@ def _make_breizhcrops_transform_with_dates(level: str, sequencelength: Optional[
 
 class BreizhCropDataset(BaseCropDataset):
     """
-    BreizhCrop dataset that combines multiple regions.
+    BreizhCrop dataset that combines multiple regions (2017-2018).
     
     This class combines multiple regions and provides train/val/test splits
     following the BreizhCrop convention:
