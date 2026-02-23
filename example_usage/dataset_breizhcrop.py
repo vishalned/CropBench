@@ -5,7 +5,7 @@ Example usage of BreizhCrop dataset
 import torch
 from torch.utils.data import DataLoader
 from cropbench.datasets import BreizhCropDataset
-from cropbench.datasets.processing import TemporalAggregationDataset
+from cropbench.transforms import TemporalAggregationDataset
 
 
 def main():

@@ -4,7 +4,8 @@ Example usage of Africa Crop Type Mapping dataset
 
 import torch
 from torch.utils.data import DataLoader
-from cropbench.datasets import AfricaCropTypeMappingDataset, AfricaSpatialFlatteningDataset, AfricaTemporalAggregationDataset
+from cropbench.datasets import AfricaCropTypeMappingDataset
+from cropbench.transforms import SpatialFlatteningDataset, TemporalAggregationDataset
 
 
 def main():
@@ -16,8 +17,8 @@ def main():
         split='train'
     )
 
-    dataset_flattened = AfricaSpatialFlatteningDataset(dataset)
-    dataset_aggregated = AfricaTemporalAggregationDataset(dataset)
+    dataset_flattened = SpatialFlatteningDataset(dataset)
+    dataset_aggregated = TemporalAggregationDataset(dataset)
 
     print(f"Dataset flattened size: {len(dataset_flattened)}")
     print(f"Dataset aggregated size: {len(dataset_aggregated)}")

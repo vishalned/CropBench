@@ -1,17 +1,35 @@
 """
-Transforms and normalization for CropBench datasets.
+Transforms for CropBench datasets.
 
-- compute_dataset_stats(dataset, path, ...): compute mean/std from a train dataset, save to JSON.
-- NormalizedDataset(dataset, stats_path): wrap a dataset and normalize in __getitem__ using that file.
+This package groups together:
 
-Supports single-tensor x (F, T) or (F,) and dict x (e.g. static + temporal keys).
+- Normalization:
+    - compute_dataset_stats(dataset, path, ...)
+    - NormalizedDataset(dataset, stats_path)
+- Aggregation:
+    - TemporalAggregationDataset
+    - SpatialFlatteningDataset
+- Views:
+    - dataset_to_matrix (for naive/tabular baselines)
+
+All of these operate on datasets returning (x, y, extras).
 """
 
-from .normalization import NormalizedDataset
-from .stats import compute_dataset_stats, load_dataset_stats
+from .normalization import (
+    DEFAULT_EPS,
+    NormalizedDataset,
+    compute_dataset_stats,
+    load_dataset_stats,
+)
+from .aggregation import TemporalAggregationDataset, SpatialFlatteningDataset
+from .views import dataset_to_matrix
 
 __all__ = [
+    "DEFAULT_EPS",
     "NormalizedDataset",
     "compute_dataset_stats",
     "load_dataset_stats",
+    "TemporalAggregationDataset",
+    "SpatialFlatteningDataset",
+    "dataset_to_matrix",
 ]

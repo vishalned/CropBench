@@ -20,7 +20,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from cropbench.datasets import YieldMappingDataset
-from cropbench.datasets.processing import TemporalAggregationDataset
+from cropbench.transforms import TemporalAggregationDataset
 from cropbench.transforms import compute_dataset_stats, NormalizedDataset, load_dataset_stats
 
 
