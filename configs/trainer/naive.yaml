@@ -1,0 +1,6 @@
+kind: naive
+
+# Settings for naive (non-Lightning) baselines.
+# n_jobs: 4
+# shuffle: true
+# cv_folds: 1

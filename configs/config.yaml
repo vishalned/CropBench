@@ -7,8 +7,19 @@ defaults:
 
 seed: 42
 
+
+# Task type for this run ("regression" or "classification")
+task: regression
+
+# Preprocessing / wrappers
+preprocessing:
+  spatial_flatten: false        # use SpatialFlatteningDataset (e.g. Africa)
+  temporal_freq: null           # null, "daily", "weekly", "biweekly", "monthly", "dekad"
+  temporal_strategy: mean       # "mean", "max", "min", "sum", "median"
+  normalize_stats_path: null    # optional override for normalization stats JSON
+
 # Global options
-normalize: true        # Use TimeSeriesFeatureNormalizer + NormalizedDataset
+normalize: true
 num_workers: 4
 batch_size: 32
 

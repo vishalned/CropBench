@@ -1,0 +1,8 @@
+name: gdd
+
+task: regression        # phenology DOY, etc.
+
+# GDD baseline hyperparameters
+base_temp: 10.0          # degrees C (typical Tbase for maize)
+threshold: 1200.0        # cumulative GDD at stage of interest (placeholder)
+temp_feature_index: 0    # which feature in (T, F) is temperature

@@ -8,6 +8,7 @@ nhead: 4
 num_encoder_layers: 2
 dim_feedforward: 128
 dropout: 0.1
+static_size: 0          # number of static features concatenated after encoder (0 = none)
 
 # Optimization
 lr: 1e-3

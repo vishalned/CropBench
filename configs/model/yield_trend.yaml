@@ -1,0 +1,6 @@
+name: yield_trend
+
+task: regression        # yield regression
+
+# Yield linear trend has no real hyperparameters; it just fits y ~ a + b * year.
+# You may later add keys here if you want to control which year column to use.
