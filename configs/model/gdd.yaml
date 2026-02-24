@@ -1,4 +1,2 @@
 _target_: cropbench.models.PhenologyGDDBaseline
-base_temp: 10.0
-threshold: 1200.0
 temp_feature_index: 0

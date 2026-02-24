@@ -836,28 +836,44 @@ class CYBenchYieldDataset(BaseCropDataset):
                         sample[KEY_DATES][col] = df_loc.index.values
         
         # Convert to tuple format for BaseCropDataset compatibility
-        # Extract target and metadata
+        # Extract target and core metadata
         y = torch.tensor(sample[KEY_TARGET], dtype=torch.float32)
         extras = {
-            'location_id': sample[KEY_LOC],
-            'year': sample[KEY_YEAR],
-            'crop': sample['crop'],
-            'countries': sample['countries'],
-            'dates': sample[KEY_DATES]
+            "location_id": sample[KEY_LOC],
+            "year": sample[KEY_YEAR],
+            "crop": sample["crop"],
+            "countries": sample["countries"],
+            "dates": sample[KEY_DATES],
         }
-        
-        # Remove metadata from features dict
-        x_dict = {k: v for k, v in sample.items() 
-                  if k not in [KEY_LOC, KEY_YEAR, KEY_TARGET, KEY_DATES, 'crop', 'countries']}
-        
+
+        # Remove metadata from features dict.
+        # Explicitly keep only numeric/static and temporal feature columns as x_dict;
+        # known date-like metadata (from crop calendar) stay out of features.
+        feature_keys_to_exclude = [
+            KEY_LOC,
+            KEY_YEAR,
+            KEY_TARGET,
+            KEY_DATES,
+            "crop",
+            "countries",
+            # Crop-season date columns should be treated as metadata, not features
+            "sos_date",
+            "eos_date",
+            "cutoff_date",
+            "season_window_length",
+        ]
+        x_dict: Dict[str, Any] = {
+            k: v for k, v in sample.items() if k not in feature_keys_to_exclude
+        }
+
         # Convert numpy arrays to tensors
-        x_dict_tensors = {}
+        x_dict_tensors: Dict[str, torch.Tensor] = {}
         for key, value in x_dict.items():
             if isinstance(value, np.ndarray):
                 x_dict_tensors[key] = torch.from_numpy(value).float()
             else:
                 x_dict_tensors[key] = torch.tensor(value, dtype=torch.float32)
-        
+
         return x_dict_tensors, y, extras
     
     @property

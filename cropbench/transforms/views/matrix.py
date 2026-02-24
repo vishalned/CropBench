@@ -95,6 +95,3 @@ def dataset_to_matrix(
     y_arr = np.asarray(targets)
     return X, y_arr, extras_list
 
-
-__all__ = ["dataset_to_matrix"]
-

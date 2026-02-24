@@ -24,7 +24,8 @@ class YieldLinearTrendBaseline:
     Fit on train years/targets, then predict for given years.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, **kwargs) -> None:
+        # kwargs are ignored
         self._coef: Optional[float] = None
         self._intercept: Optional[float] = None
         logger.debug("Initialized YieldLinearTrendBaseline()")

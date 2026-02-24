@@ -21,10 +21,6 @@ from cropbench.transforms import dataset_to_matrix
 from cropbench.training.metrics import get_default_metrics
 
 
-def build_dataset(cfg: DictConfig, split: str):
-    # This replaces the entire if/else block
-    return instantiate(cfg.dataset, split=split)
-
 def collect_sequences(ds):
     """Helper for non-matrix models like GDD or Linear Trend."""
     X_list, y_list = [], []
@@ -73,18 +69,25 @@ def main(cfg: DictConfig) -> None:
 
     model = instantiate(cfg.model, num_classes=ds.num_classes)
 
+
+
     if cfg.model_type == "matrix":
+        logger.debug("Converting train and test sets to matrix format")
         X_train, y_train, _ = dataset_to_matrix(splits["train"])
         X_test, y_test, _ = dataset_to_matrix(splits["test"])
-    else:
+    elif cfg.model_type == "sequence":
         # For GDD/Trend: Custom extraction logic
+        logger.debug("Collecting sequences from train and test sets")
         X_train, y_train = collect_sequences(splits["train"])
         X_test, y_test = collect_sequences(splits["test"])
 
-    logger.debug(f"X_train shape: {X_train.shape}")
-    logger.debug(f"y_train shape: {y_train.shape}")
-    logger.debug(f"X_test shape: {X_test.shape}")
-    logger.debug(f"y_test shape: {y_test.shape}")
+    # for yield trend, we extract year from extras (hardcoded for cybench)
+    if cfg.model_type == "yield_trend":
+        X_train = np.array([extras["year"] for _, _, extras in splits["train"]])
+        X_test = np.array([extras["year"] for _, _, extras in splits["test"]])
+
+        y_train = np.array([y for _, y, _ in splits["train"]])
+        y_test = np.array([y for _, y, _ in splits["test"]])
 
     # 4. Standard Fit/Predict
     model.fit(X_train, y_train)
