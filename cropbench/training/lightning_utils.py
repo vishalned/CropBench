@@ -298,7 +298,7 @@ class SequenceLightningModule(pl.LightningModule):
         )
 
         return loss
-
+        
     def training_step(self, batch, batch_idx: int) -> torch.Tensor:
         return self._step(batch, "train")
 

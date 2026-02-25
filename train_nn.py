@@ -20,6 +20,8 @@ from cropbench.datasets.cybench import (
     LOCATION_PROPERTIES,
 )
 
+from pytorch_lightning.callbacks import RichModelSummary
+
 
 @hydra.main(config_path="configs", config_name="config")
 def main(cfg: DictConfig) -> None:
@@ -63,22 +65,20 @@ def main(cfg: DictConfig) -> None:
     if task_type not in ("regression", "classification"):
         raise ValueError(f"Unsupported task_type: {task_type}")
 
-    lr = float(getattr(cfg, "lr", 1e-3))
-    weight_decay = float(getattr(cfg, "weight_decay", 0.0))
-
     model = SequenceLightningModule(
         backbone=backbone,
         task_type=task_type,
-        lr=lr,
-        weight_decay=weight_decay,
+        lr=cfg.trainer.lr,
+        weight_decay=cfg.trainer.weight_decay,
     )
 
     # Trainer
     trainer = pl.Trainer(
-        max_epochs=getattr(cfg, "max_epochs", 50),
-        accelerator="gpu" if torch.cuda.is_available() else "cpu",
-        devices=1,
-        log_every_n_steps=50,
+        max_epochs=cfg.trainer.max_epochs,
+        accelerator=cfg.trainer.accelerator,
+        devices=cfg.trainer.devices,
+        log_every_n_steps=cfg.trainer.log_every_n_steps,
+        callbacks=[RichModelSummary(max_depth=2)],
     )
 
     # Fit + test
