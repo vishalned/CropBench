@@ -18,7 +18,11 @@ from cropbench.transforms import (
 )
 from cropbench.training.metrics import get_default_metrics
 from cropbench.datasets import CYBenchYieldDataset
-from cropbench.datasets.cybench import TIME_SERIES_PREDICTORS
+from cropbench.datasets.cybench import (
+    TIME_SERIES_PREDICTORS,
+    SOIL_PROPERTIES,
+    LOCATION_PROPERTIES,
+)
 
 
 @dataclass
@@ -116,40 +120,61 @@ class TimeSeriesDataModule(pl.LightningDataModule):
                 batch: List[Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]]
             ):
                 xs: List[torch.Tensor] = []
+                statics: List[torch.Tensor] = []
                 ys: List[torch.Tensor] = []
                 extras_list: List[Dict[str, Any]] = []
 
                 for x_dict, y, extras in batch:
                     # x_dict: {feature_name: tensor}
-                    # Keep only known temporal predictors to avoid mixing
-                    # scalar metadata or misaligned arrays.
                     temporal_parts: List[torch.Tensor] = []
+                    static_parts: List[torch.Tensor] = []
+
                     for key in sorted(x_dict.keys()):
-                        if key not in TIME_SERIES_PREDICTORS:
-                            continue
                         v = x_dict[key]
                         if not isinstance(v, torch.Tensor):
                             v = torch.as_tensor(v)
-                        if v.dim() == 1:
-                            # Treat as temporal series: (T,) -> (T, 1)
-                            temporal_parts.append(v.unsqueeze(1))
-                        # Scalars (0D) are ignored for now; can be added as static later.
+
+                        if key in TIME_SERIES_PREDICTORS:
+                            # Temporal series: expect 1D (T,)
+                            if v.dim() != 1:
+                                raise RuntimeError(
+                                    f"Expected 1D temporal tensor for '{key}', got shape {tuple(v.shape)}"
+                                )
+                            temporal_parts.append(v.unsqueeze(1))  # (T, 1)
+                        elif key in SOIL_PROPERTIES or key in LOCATION_PROPERTIES:
+                            # Static features: treat as scalars
+                            if v.dim() == 0:
+                                static_parts.append(v.view(1))  # (1,)
+                            elif v.dim() == 1 and v.numel() == 1:
+                                static_parts.append(v.view(1))
+                            else:
+                                raise RuntimeError(
+                                    f"Expected scalar static tensor for '{key}', got shape {tuple(v.shape)}"
+                                )
 
                     if not temporal_parts:
                         raise RuntimeError(
                             "CYBench collate: no temporal features found in x_dict."
                         )
 
-                    # (T, F_ts) for this sample
+                    # Temporal: (T, F_ts) -> (F_ts, T)
                     x_ts = torch.cat(temporal_parts, dim=1)
-                    # Convert to (F_ts, T) so that batch becomes (B, F_ts, T)
                     xs.append(x_ts.transpose(0, 1))
+
+                    # Static: (S,)
+                    if static_parts:
+                        static_vec = torch.cat(static_parts, dim=0)
+                    else:
+                        static_vec = torch.empty(0, dtype=torch.float32)
+                    statics.append(static_vec)
+
                     ys.append(y)
                     extras_list.append(extras)
 
                 x_batch = torch.stack(xs, dim=0)  # (B, F_ts, T)
+                static_batch = torch.stack(statics, dim=0)  # (B, S)
                 y_batch = torch.stack(ys, dim=0)
-                return x_batch, y_batch, extras_list
+                return x_batch, static_batch, y_batch, extras_list
 
             return cybench_collate
 
@@ -224,15 +249,23 @@ class SequenceLightningModule(pl.LightningModule):
     ) -> torch.Tensor:
         return self.backbone(x, lengths=lengths, x_static=x_static)
 
-    def _step(self, batch: Tuple[Any, Any, Any], stage: str) -> torch.Tensor:
-        x, y, extras = batch
+    def _step(self, batch: Tuple[Any, ...], stage: str) -> torch.Tensor:
+        # Support batches with or without static features:
+        # - (x, y, extras)
+        # - (x, x_static, y, extras)
+        if len(batch) == 4:
+            x, x_static, y, extras = batch
+        elif len(batch) == 3:
+            x, y, extras = batch
+            x_static = None
+        else:
+            raise RuntimeError(f"Unexpected batch structure with length {len(batch)}")
 
         # For most time-series datasets (Phenology / Yieldmapping / CYBench collate),
         # x is a tensor of shape (B, F, T). Convert to (B, T, F) for the backbone.
         if isinstance(x, torch.Tensor) and x.dim() == 3:
             x_seq = x.permute(0, 2, 1)  # (B, T, F)
             lengths = None
-            x_static = None
         else:
             raise NotImplementedError(
                 "SequenceLightningModule currently expects x to be a tensor of shape (B, F, T)."

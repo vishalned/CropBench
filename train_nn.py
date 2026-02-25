@@ -13,6 +13,12 @@ from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
     SequenceLightningModule,
 )
+from cropbench.datasets import CYBenchYieldDataset
+from cropbench.datasets.cybench import (
+    TIME_SERIES_PREDICTORS,
+    SOIL_PROPERTIES,
+    LOCATION_PROPERTIES,
+)
 
 
 @hydra.main(config_path="configs", config_name="config")
@@ -28,10 +34,27 @@ def main(cfg: DictConfig) -> None:
     dm = TimeSeriesDataModule(cfg)
     dm.setup()
 
+    # Decide input_size / static_size for the sequence backbone.
+    # For CYBench (dict-style x with temporal + static predictors), use:
+    # - input_size = number of temporal predictors
+    # - static_size = number of static predictors
+    # For other datasets, fall back to dm.num_features and static_size=0.
+    base_ds = dm.train_ds
+    while hasattr(base_ds, "_dataset"):
+        base_ds = base_ds._dataset
+
+    if isinstance(base_ds, CYBenchYieldDataset):
+        input_size = len(TIME_SERIES_PREDICTORS)
+        static_size = len(SOIL_PROPERTIES) + len(LOCATION_PROPERTIES)
+    else:
+        input_size = dm.num_features
+        static_size = 0
+
     # Model backbone (LSTM / Transformer) from existing configs
     backbone = instantiate(
         cfg.model,
-        input_size=9, # TODO: fix this
+        input_size=input_size,
+        static_size=static_size,
         num_classes=dm.num_classes,
     )
 
