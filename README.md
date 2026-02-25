@@ -1,4 +1,4 @@
-# CropBench – Overview (2025)
+# CropBench – Overview
 
 CropBench is a collection of curated crop forecasting / yield mapping datasets plus baseline models and preprocessing utilities. It standardizes:
 
