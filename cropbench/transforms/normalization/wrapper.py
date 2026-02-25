@@ -49,6 +49,9 @@ class NormalizedDataset(Dataset):
             x_np = x.detach().cpu().numpy()
         else:
             x_np = np.asarray(x, dtype=np.float64)
+        if x_np.ndim == 0:
+            # Treat scalar as a single-feature vector so broadcasting works
+            x_np = x_np.reshape(1)
         # Broadcast (F,) to the feature axis of x
         ax = self._feature_axis if self._feature_axis >= 0 else x_np.ndim + self._feature_axis
         sh = [1] * x_np.ndim

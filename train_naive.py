@@ -22,13 +22,28 @@ from cropbench.training.metrics import get_default_metrics
 
 
 def collect_sequences(ds):
-    """Helper for non-matrix models like GDD or Linear Trend."""
+    """Helper for sequence models like GDD that operate on (T, F) arrays."""
     X_list, y_list = [], []
     for x, y, _ in ds:
         # Convert (C, T) -> (T, C) if the baseline expects time-first
         X_list.append(x.numpy().T if isinstance(x, torch.Tensor) else x.T)
         y_list.append(y.item() if isinstance(y, torch.Tensor) else y)
     return X_list, np.array(y_list)
+
+
+def collect_years_and_targets(ds, year_key: str = "year"):
+    """
+    Helper for year-trend baselines that fit y ≈ a + b * year.
+
+    Extracts a 1D array of years from extras[year_key] and a 1D array of targets.
+    """
+    years, targets = [], []
+    for _, y, extras in ds:
+        if year_key not in extras:
+            raise KeyError(f"extras does not contain required key '{year_key}'")
+        years.append(extras[year_key])
+        targets.append(y.item() if isinstance(y, torch.Tensor) else y)
+    return np.asarray(years, dtype=np.float64), np.asarray(targets, dtype=np.float64)
 
 
 def apply_preprocessing(ds, cfg):
@@ -69,25 +84,23 @@ def main(cfg: DictConfig) -> None:
 
     model = instantiate(cfg.model, num_classes=ds.num_classes)
 
-
-
     if cfg.model_type == "matrix":
         logger.debug("Converting train and test sets to matrix format")
         X_train, y_train, _ = dataset_to_matrix(splits["train"])
         X_test, y_test, _ = dataset_to_matrix(splits["test"])
     elif cfg.model_type == "sequence":
-        # For GDD/Trend: Custom extraction logic
-        logger.debug("Collecting sequences from train and test sets")
+        # For GDD or other classic sequence baselines that consume (T, F) arrays
+        logger.debug("Collecting sequences from train and test sets for sequence model")
         X_train, y_train = collect_sequences(splits["train"])
         X_test, y_test = collect_sequences(splits["test"])
-
-    # for yield trend, we extract year from extras (hardcoded for cybench)
-    if cfg.model_type == "yield_trend":
-        X_train = np.array([extras["year"] for _, _, extras in splits["train"]])
-        X_test = np.array([extras["year"] for _, _, extras in splits["test"]])
-
-        y_train = np.array([y for _, y, _ in splits["train"]])
-        y_test = np.array([y for _, y, _ in splits["test"]])
+    elif cfg.model_type == "year_trend":
+        # For linear trend baselines that use only year/harvest_year and targets
+        year_key = getattr(cfg.model, "year_key", "year")
+        logger.debug("Collecting years (key='{}') and targets for year-trend model", year_key)
+        X_train, y_train = collect_years_and_targets(splits["train"], year_key=year_key)
+        X_test, y_test = collect_years_and_targets(splits["test"], year_key=year_key)
+    else:
+        raise ValueError(f"Unknown model_type: {cfg.model_type}")
 
     # 4. Standard Fit/Predict
     model.fit(X_train, y_train)
@@ -104,7 +117,7 @@ def main(cfg: DictConfig) -> None:
 
     metrics = get_default_metrics(cfg.task_type)  # regression or classification
     results = {name: fn(y_pred_t, y_true_t) for name, fn in metrics.items()}
-    print(results)
+    logger.info(results)
 
 
 

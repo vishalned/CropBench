@@ -1,7 +1,7 @@
 # @package _global_
 defaults:
   - override /dataset: cybench
-  - override /model: rf
+  - override /model: yield_trend
   - override /trainer: naive 
   - _self_
 
@@ -17,10 +17,10 @@ preprocessing:
     use_temporal_freq: null
     use_temporal_strategy: mean
   normalize:
-    use_normalize: true
+    use_normalize: false
     normalize_stats_path: null
     force_recompute: false # set to true to recompute the stats
 
 log_level: DEBUG
 task_type: regression
-model_type: matrix
+model_type: year_trend

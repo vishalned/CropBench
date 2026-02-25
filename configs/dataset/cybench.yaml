@@ -5,7 +5,7 @@ preprocess:
   enabled: true
   aggregate_time_series_to: dekad
   max_season_window_length:
-  trim_to_365: true
+  trim_to_365: true # this has no effect, since the maximum season window length is computed from the crop calendar
 split:
   train_split: train
   val_split: val

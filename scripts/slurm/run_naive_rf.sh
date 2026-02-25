@@ -1,8 +1,8 @@
 #!/bin/bash
 
-#SBATCH --job-name=naive_rf
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/naive_rf_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/naive_rf_%j.out
+#SBATCH --job-name=cybench
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cybench_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cybench_%j.out
 #SBATCH --ntasks=1
 #SBATCH --mem=64G
 #SBATCH --partition=rome
@@ -15,12 +15,7 @@ start_ts=$(date +%s)
 source ~/.bashrc
 conda activate cropbench
 
-
-python train_naive.py \
-    dataset=breizhcrop \
-    model=rf \
-    model.task=classification \
-    normalize=false
+python train_naive.py -m +experiment=cybench/linear,cybench/rf
 
 echo "Job finished at:  $(date)"
 end_ts=$(date +%s)

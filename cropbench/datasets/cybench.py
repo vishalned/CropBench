@@ -412,13 +412,23 @@ class CYBenchYieldDataset(BaseCropDataset):
         # Align inputs and labels FIRST (like CY-Bench does)
         # This ensures all samples have data in all dataframes
         self._df_y, self._dfs_x = align_inputs_and_labels(self._df_y, self._dfs_x)
-        
+
         if self._df_y.empty:
             raise ValueError(
                 f"No aligned data found for {dataset_name}. "
                 "This may indicate missing temporal data for all samples."
             )
-        
+
+        # Cache a global season-window length across all years BEFORE splitting.
+        # This mirrors CY-Bench's Dataset.max_season_window_length and ensures that
+        # interpolation/aggregation and any downstream normalization can assume a
+        # consistent maximum window length across train/val/test splits.
+        self._global_max_season_window_length: Optional[int] = None
+        if KEY_CROP_SEASON in self._dfs_x:
+            season_lengths_all = self._dfs_x[KEY_CROP_SEASON]["season_window_length"].astype(int)
+            if not season_lengths_all.empty:
+                self._global_max_season_window_length = int(season_lengths_all.max())
+
         # Handle splits AFTER alignment (like CY-Bench's split_on_years)
         self.split = split
         
@@ -629,12 +639,17 @@ class CYBenchYieldDataset(BaseCropDataset):
                 "Crop season dataframe must contain 'season_window_length' and 'cutoff_date' columns."
             )
 
-        # Determine maximum season-window length across all locations/years
-        season_lengths = df_crop_season["season_window_length"].astype(int)
-        if season_lengths.empty:
-            raise ValueError("Crop season dataframe is empty after alignment.")
-
-        max_len = int(season_lengths.max())
+        # Determine maximum season-window length across all locations/years.
+        # Prefer the global value computed before splitting (so all splits
+        # share the same base window length), falling back to the per-split
+        # max if for some reason it was not set.
+        if getattr(self, "_global_max_season_window_length", None) is not None:
+            max_len = int(self._global_max_season_window_length)
+        else:
+            season_lengths = df_crop_season["season_window_length"].astype(int)
+            if season_lengths.empty:
+                raise ValueError("Crop season dataframe is empty after alignment.")
+            max_len = int(season_lengths.max())
         if max_season_window_length is not None:
             max_len = min(max_len, int(max_season_window_length))
         if trim_to_365:

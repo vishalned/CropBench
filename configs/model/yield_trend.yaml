@@ -1,1 +1,3 @@
 _target_: cropbench.models.YieldLinearTrendBaseline
+# Default year key used by the trend baseline; can be overridden per-experiment
+year_key: year
