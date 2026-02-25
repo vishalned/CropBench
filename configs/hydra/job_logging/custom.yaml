@@ -11,8 +11,8 @@ handlers:
     stream: ext://sys.stdout
 
 root:
-  level: ${log_level}
+  level: INFO
   handlers: [console]
 
-disable_existing_loggers: false
+disable_existing_loggers: true
 

@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple, List
+
+import pytorch_lightning as pl
+import torch
+from hydra.utils import instantiate
+from omegaconf import DictConfig
+from torch.utils.data import DataLoader
+
+from cropbench.transforms import (
+    SpatialFlatteningDataset,
+    TemporalAggregationDataset,
+    NormalizedDataset,
+    compute_dataset_stats,
+)
+from cropbench.training.metrics import get_default_metrics
+from cropbench.datasets import CYBenchYieldDataset
+from cropbench.datasets.cybench import TIME_SERIES_PREDICTORS
+
+
+@dataclass
+class PreprocessingConfig:
+    spatial_flatten: bool
+    temporal_freq: Optional[str]
+    temporal_strategy: str
+    normalize: bool
+    normalize_stats_path: Optional[str]
+    force_recompute: bool
+
+
+def apply_preprocessing(ds, cfg: DictConfig):
+    """
+    Mirror the preprocessing logic from train_naive.apply_preprocessing,
+    so that naive baselines and Lightning models see the same data.
+    """
+    spatial_cfg = cfg.preprocessing.spatial
+    temporal_cfg = cfg.preprocessing.temporal
+    normalize_cfg = cfg.preprocessing.normalize
+
+    if spatial_cfg.get("use_spatial_flatten"):
+        ds = SpatialFlatteningDataset(ds)
+
+    if temporal_cfg.get("use_temporal_freq"):
+        ds = TemporalAggregationDataset(
+            ds,
+            freq=temporal_cfg.get("use_temporal_freq"),
+            strategy=temporal_cfg.get("use_temporal_strategy", "mean"),
+        )
+
+    if normalize_cfg.get("use_normalize"):
+        # If the stats_path is not set, use the root of the dataset
+        if normalize_cfg.get("normalize_stats_path") is None:
+            normalize_cfg.normalize_stats_path = (
+                Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
+            )
+        stats_path = str(normalize_cfg.get("normalize_stats_path"))
+        compute_dataset_stats(
+            ds,
+            path=stats_path,
+            force_recompute=normalize_cfg.get("force_recompute"),
+        )
+        ds = NormalizedDataset(ds, stats_path)
+
+    return ds
+
+
+class TimeSeriesDataModule(pl.LightningDataModule):
+    """
+    Generic DataModule that:
+    - Instantiates cfg.dataset for train/val/test,
+    - Applies the same preprocessing stack as train_naive,
+    - Exposes num_classes / sequence_length / num_features.
+    """
+
+    def __init__(self, cfg: DictConfig):
+        super().__init__()
+        self.cfg = cfg
+        self.train_ds = None
+        self.val_ds = None
+        self.test_ds = None
+
+    def setup(self, stage: Optional[str] = None) -> None:
+        splits: Dict[str, Any] = {}
+        for split in ["train", "val", "test"]:
+            ds = instantiate(self.cfg.dataset, split=split)
+            ds = apply_preprocessing(ds, self.cfg)
+            splits[split] = ds
+
+        self.train_ds = splits["train"]
+        self.val_ds = splits["val"]
+        self.test_ds = splits["test"]
+
+        self.num_classes = getattr(self.train_ds, "num_classes", 1)
+        self.sequence_length = getattr(self.train_ds, "sequence_length", 0)
+        self.num_features = getattr(self.train_ds, "num_features", 0)
+
+    def _get_collate_fn(self):
+        """
+        Choose a collate_fn when needed.
+
+        For CYBench, the default PyTorch collate cannot handle datetime64 dates
+        in extras; we provide a custom collate that:
+        - stacks only numeric feature tensors into (B, F, T),
+        - leaves extras as a simple list of dicts.
+        """
+        base = self.train_ds
+        while hasattr(base, "_dataset"):
+            base = base._dataset
+
+        if isinstance(base, CYBenchYieldDataset):
+
+            def cybench_collate(
+                batch: List[Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]]
+            ):
+                xs: List[torch.Tensor] = []
+                ys: List[torch.Tensor] = []
+                extras_list: List[Dict[str, Any]] = []
+
+                for x_dict, y, extras in batch:
+                    # x_dict: {feature_name: tensor}
+                    # Keep only known temporal predictors to avoid mixing
+                    # scalar metadata or misaligned arrays.
+                    temporal_parts: List[torch.Tensor] = []
+                    for key in sorted(x_dict.keys()):
+                        if key not in TIME_SERIES_PREDICTORS:
+                            continue
+                        v = x_dict[key]
+                        if not isinstance(v, torch.Tensor):
+                            v = torch.as_tensor(v)
+                        if v.dim() == 1:
+                            # Treat as temporal series: (T,) -> (T, 1)
+                            temporal_parts.append(v.unsqueeze(1))
+                        # Scalars (0D) are ignored for now; can be added as static later.
+
+                    if not temporal_parts:
+                        raise RuntimeError(
+                            "CYBench collate: no temporal features found in x_dict."
+                        )
+
+                    # (T, F_ts) for this sample
+                    x_ts = torch.cat(temporal_parts, dim=1)
+                    # Convert to (F_ts, T) so that batch becomes (B, F_ts, T)
+                    xs.append(x_ts.transpose(0, 1))
+                    ys.append(y)
+                    extras_list.append(extras)
+
+                x_batch = torch.stack(xs, dim=0)  # (B, F_ts, T)
+                y_batch = torch.stack(ys, dim=0)
+                return x_batch, y_batch, extras_list
+
+            return cybench_collate
+
+        # Default: let PyTorch use its standard collate
+        return None
+
+    def train_dataloader(self) -> DataLoader:
+        return DataLoader(
+            self.train_ds,
+            batch_size=self.cfg.batch_size,
+            shuffle=True,
+            num_workers=self.cfg.num_workers,
+            pin_memory=True,
+            collate_fn=self._get_collate_fn(),
+        )
+
+    def val_dataloader(self) -> DataLoader:
+        return DataLoader(
+            self.val_ds,
+            batch_size=self.cfg.batch_size,
+            shuffle=False,
+            num_workers=self.cfg.num_workers,
+            pin_memory=True,
+            collate_fn=self._get_collate_fn(),
+        )
+
+    def test_dataloader(self) -> DataLoader:
+        return DataLoader(
+            self.test_ds,
+            batch_size=self.cfg.batch_size,
+            shuffle=False,
+            num_workers=self.cfg.num_workers,
+            pin_memory=True,
+            collate_fn=self._get_collate_fn(),
+        )
+
+
+class SequenceLightningModule(pl.LightningModule):
+    """
+    LightningModule for sequence models that wrap LSTMBaseline / TransformerBaseline.
+
+    Expects batches from a DataModule whose datasets return (x, y, extras):
+    - For now we assume x is a tensor of shape (B, F, T) and convert to (B, T, F).
+    - Static features and dict-style inputs can be added later if needed.
+    """
+
+    def __init__(
+        self,
+        backbone: torch.nn.Module,
+        task_type: str = "regression",
+        lr: float = 1e-3,
+        weight_decay: float = 0.0,
+    ):
+        super().__init__()
+        self.save_hyperparameters(ignore=["backbone"])
+        self.backbone = backbone
+        self.task_type = task_type
+        self.lr = lr
+        self.weight_decay = weight_decay
+
+        self.metrics = get_default_metrics(task_type)
+        if task_type == "regression":
+            self.loss_fn = torch.nn.MSELoss()
+        else:
+            self.loss_fn = torch.nn.CrossEntropyLoss()
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        lengths: Optional[torch.Tensor] = None,
+        x_static: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        return self.backbone(x, lengths=lengths, x_static=x_static)
+
+    def _step(self, batch: Tuple[Any, Any, Any], stage: str) -> torch.Tensor:
+        x, y, extras = batch
+
+        # For most time-series datasets (Phenology / Yieldmapping / CYBench collate),
+        # x is a tensor of shape (B, F, T). Convert to (B, T, F) for the backbone.
+        if isinstance(x, torch.Tensor) and x.dim() == 3:
+            x_seq = x.permute(0, 2, 1)  # (B, T, F)
+            lengths = None
+            x_static = None
+        else:
+            raise NotImplementedError(
+                "SequenceLightningModule currently expects x to be a tensor of shape (B, F, T)."
+            )
+
+        logits = self.forward(x_seq, lengths=lengths, x_static=x_static)
+
+        if self.task_type == "regression":
+            loss = self.loss_fn(logits, y.float())
+        else:
+            loss = self.loss_fn(logits, y.long())
+
+        # Compute metrics
+        for name, fn in self.metrics.items():
+            value = fn(logits.detach(), y.detach())
+            self.log(
+                f"{stage}_{name}",
+                value,
+                prog_bar=(stage != "train"),
+                on_step=False,
+                on_epoch=True,
+            )
+
+        self.log(
+            f"{stage}_loss",
+            loss,
+            prog_bar=True,
+            on_step=False,
+            on_epoch=True,
+        )
+
+        return loss
+
+    def training_step(self, batch, batch_idx: int) -> torch.Tensor:
+        return self._step(batch, "train")
+
+    def validation_step(self, batch, batch_idx: int) -> None:
+        self._step(batch, "val")
+
+    def test_step(self, batch, batch_idx: int) -> None:
+        self._step(batch, "test")
+
+    def configure_optimizers(self):
+        optimizer = torch.optim.Adam(
+            self.parameters(), lr=self.lr, weight_decay=self.weight_decay
+        )
+        return optimizer
+
