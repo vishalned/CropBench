@@ -19,20 +19,50 @@ which creates:
 import torch
 from torch.utils.data import DataLoader
 
-from cropbench.datasets import YieldMappingConfig, YieldMappingDataset
+from cropbench.datasets import YieldMappingSwitzerlandDataset
+from cropbench.transforms import TemporalAggregationDataset
+from cropbench.transforms import compute_dataset_stats, NormalizedDataset, load_dataset_stats
 
 
 def main():
-    # Configure dataset paths
-    cfg = YieldMappingConfig(
-        npz_path="data/yieldmapping_ww_timeseries.npz",
-        targets_csv_path="data/yieldmapping_ww_targets.csv",
+    print("Loading Swiss yield mapping dataset (winter wheat)...")
+    dataset = YieldMappingSwitzerlandDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
+        crop_name="ww",
         target_column="yield",
+        split="train",
     )
 
-    print("Loading Swiss yield mapping dataset (winter wheat)...")
-    dataset = YieldMappingDataset(cfg)
+    val_dataset = YieldMappingSwitzerlandDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
+        crop_name="ww",
+        target_column="yield",
+        split="val",
+    )
+    test_dataset = YieldMappingSwitzerlandDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
+        crop_name="ww",
+        target_column="yield",
+        split="test",
+    )
 
+    weekly = TemporalAggregationDataset(dataset, freq='weekly')
+    compute_dataset_stats(weekly, "data/train_normalizer_stats.json")
+    normalized = NormalizedDataset(weekly, "data/train_normalizer_stats.json")
+
+    stats = load_dataset_stats("data/train_normalizer_stats.json")
+    print(stats)
+    
+    print(f"Weekly size: {len(weekly)}")
+    print(f"Weekly sequence length: {weekly.sequence_length}")
+    print(f"Weekly number of features: {weekly.num_features}")
+    print(f"Weekly number of classes: {weekly.num_classes}")
+
+    ## looping and printing a few samples before and after temporal aggregation
+    for i in range(50):
+        print(f"{dataset[i][0].shape} -> {weekly[i][0].shape}")
+
+    exit()
     print(f"Dataset size (N): {len(dataset)}")
     print(f"Sequence length (T, padded): {dataset.sequence_length}")
     print(f"Number of features (F): {dataset.num_features}")

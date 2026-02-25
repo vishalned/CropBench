@@ -5,15 +5,17 @@ Example usage of BreizhCrop dataset
 import torch
 from torch.utils.data import DataLoader
 from cropbench.datasets import BreizhCropDataset
+from cropbench.transforms import TemporalAggregationDataset
 
 
 def main():
     # Initialize datasets for each split (frh01+frh02=train, frh03=val, frh04=test)
     root = "/gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/"
     print("Loading BreizhCrop datasets...")
-    train_dataset = BreizhCropDataset(level='L2A', split='train', root=root)
-    val_dataset = BreizhCropDataset(level='L2A', split='val', root=root)
-    test_dataset = BreizhCropDataset(level='L2A', split='test', root=root)
+    train_dataset = BreizhCropDataset(level='L2A', split='train', root_dir=root)
+    val_dataset = BreizhCropDataset(level='L2A', split='val', root_dir=root)
+    test_dataset = BreizhCropDataset(level='L2A', split='test', root_dir=root)
+
 
     # Use train split for reporting common properties
     print(f"Train size: {len(train_dataset)}")
@@ -22,6 +24,18 @@ def main():
     print(f"Sequence length: {train_dataset.sequence_length}")
     print(f"Number of features: {train_dataset.num_features}")
     print(f"Number of classes: {train_dataset.num_classes}")
+
+
+    weekly = TemporalAggregationDataset(train_dataset, freq='weekly')
+    print(f"Weekly size: {len(weekly)}")
+    print(f"Weekly sequence length: {weekly.sequence_length}")
+    print(f"Weekly number of features: {weekly.num_features}")
+    print(f"Weekly number of classes: {weekly.num_classes}")
+
+    # print the shape of a sample before and after temporal aggregation
+    print(f"Shape of a sample before temporal aggregation: {train_dataset[0][0].shape}")
+    print(f"Shape of a sample after temporal aggregation: {weekly[0][0].shape}")
+    exit()
     
     # Custom collate function
     def collate_fn(batch):

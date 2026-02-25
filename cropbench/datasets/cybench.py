@@ -372,6 +372,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         train_years: Optional[List[int]] = None,
         val_years: Optional[List[int]] = None,
         test_years: Optional[List[int]] = None,
+        preprocess: Optional[Dict[str, Any]] = None,
     ):
         self.root_dir = Path(root_dir)
         
@@ -411,13 +412,23 @@ class CYBenchYieldDataset(BaseCropDataset):
         # Align inputs and labels FIRST (like CY-Bench does)
         # This ensures all samples have data in all dataframes
         self._df_y, self._dfs_x = align_inputs_and_labels(self._df_y, self._dfs_x)
-        
+
         if self._df_y.empty:
             raise ValueError(
                 f"No aligned data found for {dataset_name}. "
                 "This may indicate missing temporal data for all samples."
             )
-        
+
+        # Cache a global season-window length across all years BEFORE splitting.
+        # This mirrors CY-Bench's Dataset.max_season_window_length and ensures that
+        # interpolation/aggregation and any downstream normalization can assume a
+        # consistent maximum window length across train/val/test splits.
+        self._global_max_season_window_length: Optional[int] = None
+        if KEY_CROP_SEASON in self._dfs_x:
+            season_lengths_all = self._dfs_x[KEY_CROP_SEASON]["season_window_length"].astype(int)
+            if not season_lengths_all.empty:
+                self._global_max_season_window_length = int(season_lengths_all.max())
+
         # Handle splits AFTER alignment (like CY-Bench's split_on_years)
         self.split = split
         
@@ -476,6 +487,16 @@ class CYBenchYieldDataset(BaseCropDataset):
         self._feature_names = None
         self._max_season_window_length: Optional[int] = None
         self._aggregate_time_series_to: Optional[str] = None
+
+        # Optional CY-Bench style preprocessing based on config
+        if preprocess and preprocess.get("enabled", False):
+            self.preprocess_raw_data(
+                aggregate_time_series_to=preprocess.get(
+                    "aggregate_time_series_to", "dekad"
+                ),
+                max_season_window_length=preprocess.get("max_season_window_length"),
+                trim_to_365=preprocess.get("trim_to_365", True),
+            )
     
     def _load_data(self) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
         """Load data from CSV files."""
@@ -618,12 +639,17 @@ class CYBenchYieldDataset(BaseCropDataset):
                 "Crop season dataframe must contain 'season_window_length' and 'cutoff_date' columns."
             )
 
-        # Determine maximum season-window length across all locations/years
-        season_lengths = df_crop_season["season_window_length"].astype(int)
-        if season_lengths.empty:
-            raise ValueError("Crop season dataframe is empty after alignment.")
-
-        max_len = int(season_lengths.max())
+        # Determine maximum season-window length across all locations/years.
+        # Prefer the global value computed before splitting (so all splits
+        # share the same base window length), falling back to the per-split
+        # max if for some reason it was not set.
+        if getattr(self, "_global_max_season_window_length", None) is not None:
+            max_len = int(self._global_max_season_window_length)
+        else:
+            season_lengths = df_crop_season["season_window_length"].astype(int)
+            if season_lengths.empty:
+                raise ValueError("Crop season dataframe is empty after alignment.")
+            max_len = int(season_lengths.max())
         if max_season_window_length is not None:
             max_len = min(max_len, int(max_season_window_length))
         if trim_to_365:
@@ -825,28 +851,44 @@ class CYBenchYieldDataset(BaseCropDataset):
                         sample[KEY_DATES][col] = df_loc.index.values
         
         # Convert to tuple format for BaseCropDataset compatibility
-        # Extract target and metadata
+        # Extract target and core metadata
         y = torch.tensor(sample[KEY_TARGET], dtype=torch.float32)
         extras = {
-            'location_id': sample[KEY_LOC],
-            'year': sample[KEY_YEAR],
-            'crop': sample['crop'],
-            'countries': sample['countries'],
-            'dates': sample[KEY_DATES]
+            "location_id": sample[KEY_LOC],
+            "year": sample[KEY_YEAR],
+            "crop": sample["crop"],
+            "countries": sample["countries"],
+            "dates": sample[KEY_DATES],
         }
-        
-        # Remove metadata from features dict
-        x_dict = {k: v for k, v in sample.items() 
-                  if k not in [KEY_LOC, KEY_YEAR, KEY_TARGET, KEY_DATES, 'crop', 'countries']}
-        
+
+        # Remove metadata from features dict.
+        # Explicitly keep only numeric/static and temporal feature columns as x_dict;
+        # known date-like metadata (from crop calendar) stay out of features.
+        feature_keys_to_exclude = [
+            KEY_LOC,
+            KEY_YEAR,
+            KEY_TARGET,
+            KEY_DATES,
+            "crop",
+            "countries",
+            # Crop-season date columns should be treated as metadata, not features
+            "sos_date",
+            "eos_date",
+            "cutoff_date",
+            "season_window_length",
+        ]
+        x_dict: Dict[str, Any] = {
+            k: v for k, v in sample.items() if k not in feature_keys_to_exclude
+        }
+
         # Convert numpy arrays to tensors
-        x_dict_tensors = {}
+        x_dict_tensors: Dict[str, torch.Tensor] = {}
         for key, value in x_dict.items():
             if isinstance(value, np.ndarray):
                 x_dict_tensors[key] = torch.from_numpy(value).float()
             else:
                 x_dict_tensors[key] = torch.tensor(value, dtype=torch.float32)
-        
+
         return x_dict_tensors, y, extras
     
     @property

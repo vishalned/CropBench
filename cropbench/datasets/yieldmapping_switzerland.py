@@ -1,5 +1,5 @@
 """
-Yield mapping time-series dataset for Switzerland (cereals and winter wheat).
+Yield mapping time-series dataset for Switzerland (cereals and winter wheat). 2017-2021 (both included).
 
 This is a light-weight wrapper around the external dataset from:
 
@@ -23,20 +23,19 @@ from the external repo into:
 
 1) A NumPy ``.npz`` file with:
 
-   - ``X``: float32 array of shape **(N, T, F)**:
+   - ``X``: object array of length ``N``, where each element is a float32 array
+     of shape **(T_i, F)** (variable-length sequences, no padding):
      - ``N``: number of pixel-year samples
-     - ``T``: **padded** sequence length (maximum number of usable S2 scenes
-       across all samples / years, e.g. 41 for WW in 2017–2021)
+     - ``T_i``: variable sequence length per sample (actual number of S2 scenes)
      - ``F``: number of features per time step (e.g. 10 S2 bands, optionally
        including weather channels if chosen in preprocessing)
+   - ``dates``: object array of length ``N``, where each element is an int64 array
+     of shape **(T_i,)** with dates in YYYYMMDD format
    - Optional extra 1D arrays of length ``N`` such as:
      - ``coord_id`` (str)
      - ``FID`` (field id, e.g. ``2019_P24``)
      - ``harvest_year`` (int)
      - ``crop`` (e.g. ``"ww"`` or ``"cereals"``)
-     - ``seq_length`` (int): **actual** number of valid time steps per sample
-       before padding. If present, you can use this in models to mask out
-       padded time steps beyond ``seq_length[i]``.
 
 2) A CSV file with ``N`` rows containing yield targets and metadata:
 
@@ -49,20 +48,19 @@ What the dataset returns
 
 Each ``__getitem__`` call returns:
 
-- ``x``: ``torch.FloatTensor`` of shape **(T, F)** – full padded time series
-  for that pixel-year. Note that **T is the global padded length**, not the
-  per-sample actual length.
+- ``x``: ``torch.FloatTensor`` of shape **(F, T_i)** – variable-length time series
+  for that pixel-year (time is the last axis, following CropBench convention).
+  Note that **T_i varies per sample** (no padding).
 - ``y``: scalar ``torch.FloatTensor`` – yield (regression target).
 - ``extras``: ``dict`` with metadata for that sample, including:
   - all non-target columns from the CSV (e.g. ``coord_id``, ``FID``,
     ``harvest_year``, ``crop``),
-  - plus any 1D arrays in the NPZ (e.g. ``seq_length``), which you can use
-    for masking in RNNs / Transformers.
+  - ``dates``: ``torch.LongTensor`` of shape **(T_i,)** with dates in YYYYMMDD format
+  - plus any other 1D arrays in the NPZ
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 
@@ -73,87 +71,73 @@ import torch
 from .base import BaseCropDataset
 
 
-@dataclass
-class YieldMappingConfig:
-    """
-    Configuration for the Swiss yield mapping time-series dataset.
-
-    Attributes
-    ----------
-    npz_path:
-        Path to a ``.npz`` file containing:
-            - ``X``: 3D array with shape (N, T, F)
-            - optional extra 1D arrays of length N (e.g. coord_id, FID, harvest_year)
-
-    targets_csv_path:
-        Path to a CSV file with N rows (one per sample). Must contain the
-        yield column and may contain additional metadata columns.
-
-    target_column:
-        Name of the column in the CSV that contains the yield value
-        (e.g. ``yield``). This is treated as a regression target.
-    """
-
-    npz_path: str
-    targets_csv_path: str
-    target_column: str = "yield"
-
-
-class YieldMappingDataset(BaseCropDataset):
+class YieldMappingSwitzerlandDataset(BaseCropDataset):
     """
     Pixel-level yield mapping dataset for cereals / winter wheat in Switzerland.
 
     This is a regression dataset: predict pixel-level yield from S2-based
     time-series features (optionally including weather covariates, depending
     on how the preprocessing was done).
+
+    Parameters
+    ----------
+    npz_path
+        Path to ``.npz`` with ``X`` (object array of (T_i,F) arrays), ``dates``,
+        and optional 1D metadata (e.g. coord_id, FID, harvest_year).
+    targets_csv_path
+        Path to CSV with N rows; must contain target_column and optionally harvest_year.
+    target_column
+        Name of the CSV column for the yield value.
+    split
+        ``"train"`` (2017–2019), ``"val"`` (2020), or ``"test"`` (2021).
     """
 
-    def __init__(self, config: YieldMappingConfig) -> None:
-        self.config = config
+    # Yearly split: train = 2017, 2018, 2019; val = 2020; test = 2021
+    TRAIN_YEARS = (2017, 2018, 2019)
+    VAL_YEARS = (2020,)
+    TEST_YEARS = (2021,)
+
+    def __init__(
+        self,
+        root_dir: str,
+        crop_name: str,
+        target_column: str = "yield",
+        split: str = "train",
+    ) -> None:
+        self._target_column = target_column
 
         # ------------------------------------------------------------------
         # Load time-series features from .npz
         # ------------------------------------------------------------------
-        npz_path = Path(config.npz_path)
+        self.root_dir = root_dir
+        self.crop_name = crop_name
+        
+        npz_path = Path(root_dir) / f"yieldmapping_{crop_name}_timeseries.npz"
+        targets_csv_path = Path(root_dir) / f"yieldmapping_{crop_name}_targets.csv"
         if not npz_path.is_file():
-            raise FileNotFoundError(f"Yieldmapping npz file not found: {npz_path}")
+            raise FileNotFoundError(f"Yieldmapping timeseries npz file not found: {npz_path}")
 
         # allow_pickle=True because some metadata arrays may be object/string
         npz = np.load(npz_path, allow_pickle=True)
-        if "X" not in npz:
-            raise KeyError(
-                f"Yieldmapping npz file '{npz_path}' must contain an array 'X' "
-                f"with shape (N, T, F)."
-            )
 
         X = npz["X"]
-        if X.ndim != 3:
-            raise ValueError(
-                f"Expected X to have shape (N, T, F), got array with shape {X.shape}"
-            )
-
-        self._X = torch.as_tensor(X, dtype=torch.float32)
-        self._N, self._T, self._F = self._X.shape
-
-        # Store any additional metadata arrays from the npz (coord_id, FID, etc.)
-        # Note: this may include 1D per-sample arrays (length N) as well as
-        # global metadata such as `feature_names` (length F).
-        self._npz_metadata: Dict[str, np.ndarray] = {
-            k: v for k, v in npz.items() if k != "X"
-        }
+        self._N = len(X)
+        self._F = X[0].shape[1]
+        self._X = X
+        self._dates = npz["dates"]
+        self._npz_metadata = {k: v for k, v in npz.items() if k not in ["X", "dates"]}
 
         # ------------------------------------------------------------------
         # Load yield targets from CSV
         # ------------------------------------------------------------------
-        csv_path = Path(config.targets_csv_path)
-        if not csv_path.is_file():
-            raise FileNotFoundError(f"Yieldmapping targets CSV not found: {csv_path}")
+        if not targets_csv_path.is_file():
+            raise FileNotFoundError(f"Yieldmapping targets CSV not found: {targets_csv_path}")
 
-        df = pd.read_csv(csv_path)
-        if config.target_column not in df.columns:
+        df = pd.read_csv(targets_csv_path)
+        if target_column not in df.columns:
             raise KeyError(
-                f"Targets CSV '{csv_path}' must contain column "
-                f"'{config.target_column}' (yield value). "
+                f"Targets CSV '{targets_csv_path}' must contain column "
+                f"'{target_column}' (yield value). "
                 f"Available columns: {list(df.columns)}"
             )
 
@@ -163,11 +147,31 @@ class YieldMappingDataset(BaseCropDataset):
                 f"(len={len(df)}). Ensure they are aligned row-wise."
             )
 
-        target_values = df[config.target_column].to_numpy()
+        target_values = df[target_column].to_numpy()
         self._y = torch.as_tensor(target_values, dtype=torch.float32)
 
         # Keep full DataFrame for extras; we'll expose non-target columns
         self._df = df
+
+        # Yearly split: filter indices by harvest_year
+        if "harvest_year" not in df.columns:
+            raise ValueError(
+                "Targets CSV must contain 'harvest_year' for train/val/test split."
+            )
+        years = df["harvest_year"].to_numpy()
+        split_lower = split.lower()
+        if split_lower == "train":
+            year_set = set(self.TRAIN_YEARS)
+        elif split_lower == "val":
+            year_set = set(self.VAL_YEARS)
+        elif split_lower == "test":
+            year_set = set(self.TEST_YEARS)
+        else:
+            raise ValueError(
+                f"split must be 'train', 'val', or 'test', got {split!r}"
+            )
+        self._indices = np.nonzero(np.isin(years, list(year_set)))[0]
+        self._N_split = len(self._indices)
 
         # For regression, we conventionally say "1 class" so generic code works
         self._num_classes: Optional[int] = 1
@@ -177,33 +181,48 @@ class YieldMappingDataset(BaseCropDataset):
     # ------------------------------------------------------------------
 
     def __len__(self) -> int:
-        return self._N
+        return self._N_split
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
-        if idx < 0 or idx >= self._N:
-            raise IndexError(f"Index {idx} out of range for dataset of size {self._N}")
+        if idx < 0 or idx >= self._N_split:
+            raise IndexError(f"Index {idx} out of range for dataset of size {self._N_split}")
+        real_idx = int(self._indices[idx])
 
-        x = self._X[idx]  # (T, F)
-        y = self._y[idx]  # scalar
+        # Get variable-length sequence: (T_i, F)
+        x_np = self._X[real_idx]
+        T_i = x_np.shape[0]
+        
+        # Transpose to (F, T_i) to match time-last convention
+        x = torch.from_numpy(x_np.T).float()  # (F, T_i)
+        
+        y = self._y[real_idx]  # scalar
 
         # Build extras from CSV (all columns except the target)
-        row = self._df.iloc[idx]
+        row = self._df.iloc[real_idx]
         extras: Dict[str, Any] = {}
         for col in self._df.columns:
-            if col == self.config.target_column:
+            if col == self._target_column:
                 continue
             extras[col] = row[col]
 
+        # Add dates
+        dates_np = self._dates[real_idx]
+        if len(dates_np) != T_i:
+            raise ValueError(
+                f"Mismatch: sample {idx} has {T_i} timesteps but {len(dates_np)} dates"
+            )
+        extras["dates"] = torch.from_numpy(dates_np).long()  # (T_i,)
+
         # Add any npz metadata arrays:
-        #   - 1D per-sample arrays (e.g. coord_id, FID, harvest_year, crop,
-        #     seq_length) are indexed by `idx`
+        #   - 1D per-sample arrays (e.g. coord_id, FID, harvest_year, crop)
+        #     are indexed by `idx`
         #   - global arrays such as `feature_names` are attached as-is
         for key, arr in self._npz_metadata.items():
             if key == "feature_names":
                 # Global 1D array of length F
                 extras[key] = list(arr)
             elif arr.ndim == 1 and len(arr) == self._N:
-                value = arr[idx]
+                value = arr[real_idx]
                 # Convert NumPy scalar types to Python scalars, leave plain strings as-is
                 if isinstance(value, np.generic):
                     value = value.item()
@@ -223,13 +242,18 @@ class YieldMappingDataset(BaseCropDataset):
     @property
     def sequence_length(self) -> int:
         """
-        Returns the **padded** sequence length ``T`` of ``X``.
+        Returns the **maximum** sequence length across all samples.
 
-        If you need the **per-sample actual length**, check
-        ``extras['seq_length']`` (when available in the NPZ) for each sample
-        and mask out positions ``t >= seq_length`` in your model.
+        Note: sequences are variable-length (no padding). Each sample has its
+        own actual length accessible via ``x.shape[-1]`` or ``len(extras['dates'])``.
         """
-        return self._T
+        if not hasattr(self, '_max_seq_length'):
+            # Compute max length on first access (over this split's samples)
+            max_len = 0
+            for i in self._indices:
+                max_len = max(max_len, self._X[i].shape[0])
+            self._max_seq_length = max_len
+        return self._max_seq_length
 
     @property
     def num_features(self) -> int:

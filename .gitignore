@@ -16,3 +16,4 @@ slurm_tmp.sh*
 .pytest_cache/
 outputs/
 slurm_logs/
+multirun/

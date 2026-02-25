@@ -1,17 +1,26 @@
 defaults:
-  - dataset: breizhcrop
-  - model: lstm
+  - dataset: yieldmapping
+  - model: rf
   - trainer: default
   - override hydra/job_logging: custom
   - _self_
 
-seed: 42
 
-# Global options
-normalize: true        # Use TimeSeriesFeatureNormalizer + NormalizedDataset
+seed: 42
+task: regression
+preprocessing:
+  spatial:
+    use_spatial_flatten: false
+  temporal:
+    use_temporal_freq: weekly # monthly, weekly, daily, dekad, biweekly, null
+    use_temporal_strategy: mean
+  normalize:
+    use_normalize: true
+    normalize_stats_path: null
+    force_recompute: false # set to true to recompute the stats
+
 num_workers: 4
 batch_size: 32
-
-# Logging level for job logs (INFO, DEBUG, WARNING, etc.)
 log_level: DEBUG
-
+task_type: regression
+model_type: matrix # matrix or sequence, sequence is for GDD or Linear Trend

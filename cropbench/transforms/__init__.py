@@ -1,15 +1,35 @@
 """
-Transforms and normalization for CropBench datasets.
+Transforms for CropBench datasets.
+
+This package groups together:
+
+- Normalization:
+    - compute_dataset_stats(dataset, path, ...)
+    - NormalizedDataset(dataset, stats_path)
+- Aggregation:
+    - TemporalAggregationDataset
+    - SpatialFlatteningDataset
+- Views:
+    - dataset_to_matrix (for naive/tabular baselines)
+
+All of these operate on datasets returning (x, y, extras).
 """
 
 from .normalization import (
-    TimeSeriesFeatureNormalizer,
-    fit_normalizer_from_dataset,
+    DEFAULT_EPS,
+    NormalizedDataset,
+    compute_dataset_stats,
+    load_dataset_stats,
 )
-from .wrapper import NormalizedDataset
+from .aggregation import TemporalAggregationDataset, SpatialFlatteningDataset
+from .views import dataset_to_matrix
 
 __all__ = [
-    "TimeSeriesFeatureNormalizer",
-    "fit_normalizer_from_dataset",
+    "DEFAULT_EPS",
     "NormalizedDataset",
+    "compute_dataset_stats",
+    "load_dataset_stats",
+    "TemporalAggregationDataset",
+    "SpatialFlatteningDataset",
+    "dataset_to_matrix",
 ]

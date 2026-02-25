@@ -17,8 +17,11 @@ This script is meant as a one-off utility:
 
 - OUTPUT:
     - A NumPy `.npz` file with:
-        - `X`: array of shape (N, T, F) with F=2
-               (temperature_2m_mean, daylight_duration), T = min days across samples
+        - `X`: object array of length N, where each element is a float32 array
+               of shape (T, F) with F=2 (temperature_2m_mean, daylight_duration)
+               where T = min(lengths) across all samples (all sequences truncated to common length)
+        - `dates`: object array of length N, where each element is an int64 array
+               of shape (T,) with dates in YYYYMMDD format (truncated to match T)
         - `field_id`: PEP_ID
         - `year`: YEAR
         - `lat`, `lon`: station coordinates
@@ -29,14 +32,13 @@ This script is meant as a one-off utility:
 
 You can then instantiate:
 
-    from cropbench.datasets import PhenologyTimeSeriesConfig, PhenologyTimeSeriesDataset
+    from cropbench.datasets import PhenologyTimeSeriesDataset
 
-    cfg = PhenologyTimeSeriesConfig(
+    ds = PhenologyTimeSeriesDataset(
         meteo_npz_path="data/maize_de_meteo.npz",
         phenology_csv_path="data/maize_de_phenology.csv",
         target_column="target_doy",
     )
-    ds = PhenologyTimeSeriesDataset(cfg)
 
 Run this script (from the repo root) as:
 
@@ -288,9 +290,26 @@ def preprocess_maize(
 
     print(f"Common sequence length T = {T_common}, num_features F = {F}")
 
-    # Truncate all series to T_common and stack to X (N, T, F)
-    X_list = [a[:T_common, :] for a in feature_series]
-    X = np.stack(X_list, axis=0)
+    # Convert dates to YYYYMMDD format and truncate all sequences to T_common
+    X_list: List[np.ndarray] = []
+    dates_list: List[np.ndarray] = []
+    
+    for dates_dt, arr in zip(dates_series, feature_series):
+        # Convert pd.DatetimeIndex to YYYYMMDD integers
+        dates_int = np.array([
+            int(dt.strftime("%Y%m%d")) for dt in dates_dt
+        ], dtype=np.int64)
+        
+        # Truncate to common length
+        X_list.append(arr[:T_common, :].astype(np.float32))  # (T_common, F)
+        dates_list.append(dates_int[:T_common])  # (T_common,)
+    
+    # Convert to object arrays (all sequences are now the same length T_common)
+    N_effective = len(X_list)
+    X_obj = np.empty(N_effective, dtype=object)
+    X_obj[:] = X_list
+    dates_obj = np.empty(N_effective, dtype=object)
+    dates_obj[:] = dates_list
 
     # Build metadata arrays (now aligned with filtered df_labels)
     field_id = df_labels["PEP_ID"].to_numpy()
@@ -301,9 +320,10 @@ def preprocess_maize(
 
     # Save npz
     out_npz.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(
+    np.savez_compressed(
         out_npz,
-        X=X,
+        X=X_obj,
+        dates=dates_obj,
         field_id=field_id,
         year=year,
         lon=lon,

@@ -17,26 +17,56 @@ which creates:
 import torch
 from torch.utils.data import DataLoader
 
-from cropbench.datasets import PhenologyTimeSeriesConfig, PhenologyTimeSeriesDataset
+from cropbench.datasets import PhenologyTimeSeriesDataset
+from cropbench.transforms import TemporalAggregationDataset
 
 
 def main():
-    # Configure dataset paths
-    cfg = PhenologyTimeSeriesConfig(
-        meteo_npz_path="data/maize_de_meteo.npz",
-        phenology_csv_path="data/maize_de_phenology.csv",
+    print("Loading maize phenology dataset (PEP725 maize_DE + OpenMeteo)...")
+    dataset = PhenologyTimeSeriesDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
+        crop_name="maize",
+        country="de",
         target_column="target_doy",
-        # aggregate=None,         # default: keep daily resolution
-        # aggregate="week",       # optional: aggregate to weekly means
+        split="train",
     )
 
-    print("Loading maize phenology dataset (PEP725 maize_DE + OpenMeteo)...")
-    dataset = PhenologyTimeSeriesDataset(cfg)
+    val_dataset = PhenologyTimeSeriesDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
+        crop_name="maize",
+        country="de",
+        target_column="target_doy",
+        split="val",
+    )
+    test_dataset = PhenologyTimeSeriesDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
+        crop_name="maize",
+        country="de",
+        target_column="target_doy",
+        split="test",
+    )
+
+    print(f"Train size: {len(dataset)}")
+    print(f"Val size: {len(val_dataset)}")
+    print(f"Test size: {len(test_dataset)}")
+
+    
+    weekly = TemporalAggregationDataset(dataset, freq='weekly')
 
     print(f"Dataset size (N): {len(dataset)}")
     print(f"Sequence length (T): {dataset.sequence_length}")
     print(f"Number of features (F): {dataset.num_features}")
     print(f"num_classes (regression convention): {dataset.num_classes}")
+
+    print(f"Weekly size: {len(weekly)}")
+    print(f"Weekly sequence length: {weekly.sequence_length}")
+    print(f"Weekly number of features: {weekly.num_features}")
+    print(f"Weekly number of classes: {weekly.num_classes}")
+
+    # sample
+    print(f"Shape of a sample before temporal aggregation: {dataset[0][0].shape}")
+    print(f"Shape of a sample after temporal aggregation: {weekly[0][0].shape}")
+    exit()
 
     # Inspect a single sample
     print("\nSingle sample:")

@@ -7,9 +7,8 @@ crop type labels for semantic segmentation.
 """
 
 import json
-import os
 from pathlib import Path
-from typing import Tuple, Optional, Dict
+from typing import Dict, List
 import numpy as np
 import pandas as pd
 import torch
@@ -97,9 +96,12 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     Returns:
         __getitem__ returns (x_dict, y_map, extras_dict) where:
         - x_dict: Dictionary with keys 's1', 's2', 'planet', each containing 
-                 tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps
+                 tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps.
+                 Time is on the last axis. Raw temporal sequences (no padding).
         - y_map: Crop type label map as tensor of shape (H, W) with integer labels (0-3)
-        - extras_dict: Dictionary with 'location_id' key
+        - extras_dict: Dictionary with 'location_id' and 'dates' keys.
+                       'dates' is a dict mapping modality keys ('s1', 's2', 'planet') to
+                       1D tensors of YYYYMMDD integers matching each modality's time dimension.
     
     Supported countries:
         - 'ghana' (or 'official')
@@ -121,9 +123,10 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     def __init__(
         self,
-        root_dir: str = 'data',
+        root_dir: str,
         country: str = 'ghana',
         split: str = 'train',
+        modalities: List[str] = ['s2'],
         resize_planet: bool = False,
         calculate_bands: bool = True,
         normalize: bool = True
@@ -132,7 +135,8 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         self._resize_planet = resize_planet
         self._calculate_bands = calculate_bands
         self._normalize = normalize
-        
+
+        self.modalities = modalities
         # Handle country name
         if country in ['official', 'ghana']:
             self._country = 'ghana'
@@ -189,8 +193,14 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         # Load label
         y = self._get_label(loc_id)
         
-        # Return extras dict with location_id
-        extras = {'location_id': location_id}
+        # Metadata / dates
+        dates = self.get_metadata(idx)
+        
+        # Return extras dict with location_id and dates (for temporal wrappers)
+        extras = {
+            'location_id': location_id,
+            'dates': dates,
+        }
         return x, y, extras
     
     def _get_input(self, loc_id: str) -> Dict[str, torch.Tensor]:
@@ -199,47 +209,44 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         npy_file = self.root_dir / self._country / 'npy' / f'{self._country}_{loc_id}.npz'
         images = np.load(npy_file)
         
-        s1 = torch.from_numpy(images['s1'])
-        s2 = torch.from_numpy(images['s2'].astype(np.int32))
-        planet = torch.from_numpy(images['planet'].astype(np.int32))
+        result = {}
+        for modality in self.modalities:
+            if modality == 's1':
+                s1 = torch.from_numpy(images[modality])
+                if self._normalize:
+                    s1 = self._normalization(s1, 's1')
+                result[modality] = s1
+            elif modality == 's2':
+                s2 = torch.from_numpy(images[modality].astype(np.int32))
+                if self._normalize:
+                    s2 = self._normalization(s2, 's2')
+                if self._calculate_bands:
+                    ndvi_s2 = (s2[BANDS['s2']['10']['NIR']] - s2[BANDS['s2']['10']['RED']]) / \
+                              (s2[BANDS['s2']['10']['NIR']] + s2[BANDS['s2']['10']['RED']] + 1e-8)
+                    gcvi_s2 = (s2[BANDS['s2']['10']['NIR']] / (s2[BANDS['s2']['10']['GREEN']] + 1e-8)) - 1
+                    s2 = torch.cat((s2, torch.unsqueeze(ndvi_s2, 0), torch.unsqueeze(gcvi_s2, 0)), 0)
+                result[modality] = s2
+            elif modality == 'planet':
+                planet = torch.from_numpy(images[modality].astype(np.int32))
+                if self._resize_planet:
+                    planet = planet.permute(3, 0, 1, 2)
+                    planet = transforms.Resize(IMG_DIM)(planet)
+                    planet = planet.permute(1, 2, 3, 0)
+                else:
+                    planet = planet.permute(3, 0, 1, 2)
+                    planet = transforms.CenterCrop(PLANET_DIM)(planet)
+                    planet = planet.permute(1, 2, 3, 0)
+                if self._calculate_bands:
+                    ndvi_planet = (planet[BANDS['planet']['4']['NIR']] - planet[BANDS['planet']['4']['RED']]) / \
+                                  (planet[BANDS['planet']['4']['NIR']] + planet[BANDS['planet']['4']['RED']] + 1e-8)
+                    gcvi_planet = (planet[BANDS['planet']['4']['NIR']] / (planet[BANDS['planet']['4']['GREEN']] + 1e-8)) - 1
+                    planet = torch.cat((planet, torch.unsqueeze(ndvi_planet, 0), torch.unsqueeze(gcvi_planet, 0)), 0)
+                result[modality] = planet
+            else:
+                raise ValueError(f"Modality {modality} not recognized. Must be 's1', 's2', or 'planet'")
         
-        # Resize Planet if requested
-        if self._resize_planet:
-            planet = planet.permute(3, 0, 1, 2)
-            planet = transforms.Resize(IMG_DIM)(planet)
-            planet = planet.permute(1, 2, 3, 0)
-        else:
-            planet = planet.permute(3, 0, 1, 2)
-            planet = transforms.CenterCrop(PLANET_DIM)(planet)
-            planet = planet.permute(1, 2, 3, 0)
-        
-        # Calculate additional bands (NDVI, GCVI)
-        if self._calculate_bands:
-            ndvi_s2 = (s2[BANDS['s2']['10']['NIR']] - s2[BANDS['s2']['10']['RED']]) / \
-                      (s2[BANDS['s2']['10']['NIR']] + s2[BANDS['s2']['10']['RED']] + 1e-8)
-            ndvi_planet = (planet[BANDS['planet']['4']['NIR']] - planet[BANDS['planet']['4']['RED']]) / \
-                          (planet[BANDS['planet']['4']['NIR']] + planet[BANDS['planet']['4']['RED']] + 1e-8)
-            
-            gcvi_s2 = (s2[BANDS['s2']['10']['NIR']] / (s2[BANDS['s2']['10']['GREEN']] + 1e-8)) - 1
-            gcvi_planet = (planet[BANDS['planet']['4']['NIR']] / (planet[BANDS['planet']['4']['GREEN']] + 1e-8)) - 1
-        
-        # Normalize
-        if self._normalize:
-            s1 = self._normalization(s1, 's1')
-            s2 = self._normalization(s2, 's2')
-            planet = self._normalization(planet, 'planet')
-        
-        # Concatenate calculated bands
-        if self._calculate_bands:
-            s2 = torch.cat((s2, torch.unsqueeze(ndvi_s2, 0), torch.unsqueeze(gcvi_s2, 0)), 0)
-            planet = torch.cat((planet, torch.unsqueeze(ndvi_planet, 0), torch.unsqueeze(gcvi_planet, 0)), 0)
-        
-        # Pad to GRID_SIZE
-        s1 = self._pad(s1)
-        s2 = self._pad(s2)
-        planet = self._pad(planet)
-        
-        return {'s1': s1, 's2': s2, 'planet': planet}
+        return result
+
     
     def _get_label(self, loc_id: str) -> torch.Tensor:
         """Load label tensor."""
@@ -284,7 +291,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
             dates = np.array(dates_json['dates'])
             dates = np.char.replace(dates, '-', '')
             dates = torch.from_numpy(dates.astype(np.int64))
-            return self._pad(dates)
+            return dates
         
         return {
             's1': _load_dates('s1'),
@@ -299,9 +306,14 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     @property
     def sequence_length(self) -> int:
-        """Return the sequence length (time steps) after padding."""
-        # Return GRID_SIZE since all samples are padded/cropped to this length
-        return GRID_SIZE[self._country]
+        """Return a representative sequence length (time steps) from the raw data."""
+        if self._sequence_length is None:
+            # Get sequence length from first sample (S2 time dimension)
+            loc_id = f'{self._y_array[0].item():06d}'
+            npy_file = self.root_dir / self._country / 'npy' / f'{self._country}_{loc_id}.npz'
+            images = np.load(npy_file)
+            self._sequence_length = images['s2'].shape[-1]
+        return self._sequence_length
     
     @property
     def num_features(self) -> int:
@@ -334,3 +346,4 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     def normalize(self) -> bool:
         """Whether bands are normalized."""
         return self._normalize
+

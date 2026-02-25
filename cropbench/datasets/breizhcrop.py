@@ -6,20 +6,94 @@ with the CropBench framework.
 """
 
 from typing import Optional
+
+import numpy as np
 from torch.utils.data import ConcatDataset
 from .base import BaseCropDataset
 
-try:
-    import breizhcrops as bzh
-    BREIZHCROPS_AVAILABLE = True
-except ImportError:
-    BREIZHCROPS_AVAILABLE = False
-    bzh = None
+import breizhcrops as bzh
+
+
+def _make_breizhcrops_transform_with_dates(level: str, sequencelength: Optional[int] = None):
+    """
+    Custom transform for breizhcrops.BreizhCrops that preserves DOA (date of acquisition).
+
+    Assumes the input x has columns defined by the SELECTED_BANDS used in the
+    original breizhcrops implementation.
+
+    For L2A (default in this wrapper), SELECTED_BANDS are:
+        ['doa','B2','B3','B4','B5','B6','B7','B8','B8A','B11','B12','CLD','EDG','SAT']
+
+    For L1C:
+        ['B1','B2','B3','B4','B5','B6','B7','B8','B8A','B9','B10','B11','B12',
+         'QA10','QA20','QA60','doa']
+
+    Args:
+        level: Processing level ('L1C' or 'L2A')
+        sequencelength: Target sequence length. If None, returns raw variable-length
+                        sequences without sampling. If int, samples to that length
+                        (default: None).
+    """
+    if level == "L2A":
+        bands = ['doa','B2','B3','B4','B5','B6','B7','B8','B8A','B11','B12','CLD','EDG','SAT']
+        feature_bands = ['B2','B3','B4','B5','B6','B7','B8','B8A','B11','B12']
+    elif level == "L1C":
+        bands = ['B1','B2','B3','B4','B5','B6','B7','B8','B8A','B9','B10','B11','B12',
+                 'QA10','QA20','QA60','doa']
+        feature_bands = ['B1','B2','B3','B4','B5','B6','B7','B8','B8A','B9','B10','B11','B12']
+    else:
+        raise ValueError(f"Unsupported level for BreizhCrops transform: {level!r}")
+
+    doa_idx = bands.index("doa")
+    feature_idxs = np.array([bands.index(b) for b in feature_bands], dtype=int)
+
+    def transform(x: np.ndarray):
+        """
+        Args:
+            x: numpy array of shape (T, F_full) including DOA column.
+
+        Returns:
+            (feats_tensor, dates_tensor) where:
+                feats_tensor: (C_features, T) float32  (time last)
+                dates_tensor: (T,) int64 in YYYYMMDD format
+                T is sequencelength if provided, else raw length
+        """
+        # Extract DOA in ns and feature subset
+        doa_ns = x[:, doa_idx].astype("int64")  # datetime64[ns] encoded as int
+        feats = x[:, feature_idxs] * 1e-4       # scale reflectances to 0–1
+
+        T_raw = feats.shape[0]
+
+        # If sequencelength is None, return raw data without sampling
+        if sequencelength is None:
+            feats_sel = feats                    # (T_raw, C_features)
+            doa_sel_ns = doa_ns
+        else:
+            # Sample to fixed length
+            replace = T_raw < sequencelength
+            idxs = np.random.choice(T_raw, sequencelength, replace=replace)
+            idxs.sort()
+            feats_sel = feats[idxs]             # (sequencelength, C_features)
+            doa_sel_ns = doa_ns[idxs]
+
+        # Convert ns timestamps to YYYYMMDD integers
+        days = doa_sel_ns.astype("datetime64[ns]").astype("datetime64[D]")
+        date_strs = days.astype(str)
+        dates_int = np.array([int(s.replace("-", "")) for s in date_strs], dtype=np.int64)
+
+        import torch
+
+        # Return with time on the last axis: (C_features, T)
+        feats_t = torch.from_numpy(feats_sel.T).float()
+        dates_t = torch.from_numpy(dates_int).long()
+        return feats_t, dates_t
+
+    return transform
 
 
 class BreizhCropDataset(BaseCropDataset):
     """
-    BreizhCrop dataset that combines multiple regions.
+    BreizhCrop dataset that combines multiple regions (2017-2018).
     
     This class combines multiple regions and provides train/val/test splits
     following the BreizhCrop convention:
@@ -29,14 +103,19 @@ class BreizhCropDataset(BaseCropDataset):
     
     Returns:
         __getitem__ returns (x_tensor, y_label, extras_dict) where:
-        - x_tensor: Time series tensor of shape (sequence_length=45, num_features=13) with S2_L2A data
+        - x_tensor: Time series tensor of shape (num_features, sequence_length) with S2_L2A data.
+                     Default: (10, 45) for L2A, (13, 45) for L1C. Time is on the last axis.
         - y_label: Crop type label as integer tensor (0-12, 13 classes)
-        - extras_dict: Dictionary with 'field_id' key
+        - extras_dict: Dictionary with 'field_id' and 'dates' keys.
+                       'dates' contains a 1D tensor of YYYYMMDD integers matching the time dimension.
     
     Args:
         level: Processing level (default: 'L2A')
-        root: Root directory for data (optional, passed to breizhcrops)
+        root_dir: Root directory for data (optional, passed to breizhcrops)
         preload_ram: Whether to preload data into RAM (optional)
+        sequencelength: Target sequence length for sampling. If None, returns raw
+                        variable-length sequences. If int, samples to that length
+                        (default: None). Passed to the custom transform. (the original authors used 45)
         **kwargs: Additional arguments passed to breizhcrops.BreizhCrops
     """
     
@@ -61,22 +140,23 @@ class BreizhCropDataset(BaseCropDataset):
         self,
         level: str = 'L2A',
         split: str = 'train',
-        root: Optional[str] = None,
+        root_dir: Optional[str] = None,
         preload_ram: bool = False,
+        sequencelength: Optional[int] = None, 
         **kwargs
     ):
-        if not BREIZHCROPS_AVAILABLE:
-            raise ImportError(
-                "breizhcrops package is not installed. "
-                "Please install it with: pip install breizhcrops"
-            )
-        
         # Initialize individual region datasets
+        self.root_dir = root_dir
         init_kwargs = {'level': level, **kwargs}
-        if root is not None:
-            init_kwargs['root'] = root
+        if root_dir is not None:
+            init_kwargs['root'] = root_dir
         if preload_ram:
             init_kwargs['preload_ram'] = preload_ram
+
+        # Use a transform that preserves DOA/dates.
+        init_kwargs["transform"] = _make_breizhcrops_transform_with_dates(
+            level=level, sequencelength=sequencelength
+        )
         
         frh01 = bzh.BreizhCrops("frh01", **init_kwargs)
         frh02 = bzh.BreizhCrops("frh02", **init_kwargs)
@@ -116,10 +196,12 @@ class BreizhCropDataset(BaseCropDataset):
             Tuple of (time_series, label, extras) where extras contains 'field_id'
         """
         x, y, field_id = self._dataset[idx]
-        
-        # Wrap field_id in extras dict
-        extras = {'field_id': field_id}
-        return x, y, extras
+
+        feats, dates = x
+        extras = {"field_id": field_id}
+        extras["dates"] = dates
+
+        return feats, y, extras
     
     @property
     def num_classes(self) -> int:
@@ -139,7 +221,13 @@ class BreizhCropDataset(BaseCropDataset):
         """Return the sequence length of time series."""
         if self._sequence_length is None:
             x, _, _ = self._dataset[0]
-            self._sequence_length = x.shape[0]
+            # Handle case where underlying dataset returns (feats, dates)
+            if isinstance(x, tuple) and len(x) == 2:
+                feats, _dates = x
+            else:
+                feats = x
+            # Time is on the last axis: (..., T)
+            self._sequence_length = feats.shape[-1]
         return self._sequence_length
     
     @property
@@ -147,5 +235,11 @@ class BreizhCropDataset(BaseCropDataset):
         """Return the number of features per time step."""
         if self._num_features is None:
             x, _, _ = self._dataset[0]
-            self._num_features = x.shape[1]
+            # Handle case where underlying dataset returns (feats, dates)
+            if isinstance(x, tuple) and len(x) == 2:
+                feats, _dates = x
+            else:
+                feats = x
+            # Features are on the first axis when time is last
+            self._num_features = feats.shape[0]
         return self._num_features

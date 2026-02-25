@@ -24,8 +24,11 @@ This script is meant as a one-off utility, analogous to
 
 - OUTPUT:
     1) A compressed `.npz` file with:
-           - `X`: float32 array of shape (N, T, F)
-           - metadata arrays: `coord_id`, `FID`, `harvest_year`, `crop`, `seq_length`
+           - `X`: object array of length N, where each element is a float32 array of shape (T_i, F)
+             (variable-length sequences, no padding)
+           - `dates`: object array of length N, where each element is an int64 array of shape (T_i,)
+             with dates in YYYYMMDD format
+           - metadata arrays: `coord_id`, `FID`, `harvest_year`, `crop`
 
     2) A CSV file with N rows containing:
            - `yield` (regression target)
@@ -37,14 +40,13 @@ cloud-free observations).
 
 You can then instantiate:
 
-    from cropbench.datasets import YieldMappingConfig, YieldMappingDataset
+    from cropbench.datasets import YieldMappingDataset
 
-    cfg = YieldMappingConfig(
+    ds = YieldMappingDataset(
         npz_path="data/yieldmapping_ww_timeseries.npz",
         targets_csv_path="data/yieldmapping_ww_targets.csv",
         target_column="yield",
     )
-    ds = YieldMappingDataset(cfg)
 
 Run this script (from the repo root) in the **cloud-free yearly combined** mode as:
 
@@ -279,42 +281,87 @@ def build_yieldmapping_npz(
     num_samples = len(groups)
     print(f"Found {num_samples} unique coord_id sequences.")
 
-    # First pass to determine max sequence length (T)
-    seq_lengths: List[int] = []
-    for _, g in groups:
-        inner = g.sort_values("date") if "date" in g.columns else g
-        inner = inner[feature_cols].dropna(axis=0, how="any")
-        seq_lengths.append(len(inner))
-    if not seq_lengths:
-        raise ValueError("No valid sequences after filtering NaNs in feature columns.")
-
-    T_max = max(seq_lengths)
     F = len(feature_cols)
-    print(f"Max sequence length: {T_max}, num_features: {F}")
+    print(f"Number of features: {F}")
 
-    # Allocate arrays
-    X = np.zeros((num_samples, T_max, F), dtype=np.float32)
+    # Store variable-length sequences (no padding)
+    X_list: List[np.ndarray] = []
+    dates_list: List[np.ndarray] = []
     ids: List[int] = []
     fids: List[str] = []
     years: List[int] = []
     crops: List[str] = []
-    seq_len_arr: List[int] = []
     yields: List[float] = []
 
+    has_date_col = "date" in cov_df.columns
+
     for idx, (coord_id, g) in enumerate(groups):
-        inner = g.sort_values("date") if "date" in g.columns else g
-        inner = inner[feature_cols].dropna(axis=0, how="any")
+        # Sort by date if available
+        if has_date_col:
+            g_sorted = g.sort_values("date")
+        else:
+            g_sorted = g
+
+        # Filter NaNs in feature columns (this drops rows with any NaN in features)
+        inner = g_sorted[feature_cols].dropna(axis=0, how="any")
         cur_len = len(inner)
         if cur_len == 0:
             # Skip completely empty sequences
             continue
-        if cur_len > T_max:
-            inner = inner.iloc[:T_max]
-            cur_len = T_max
 
-        X[idx, :cur_len, :] = inner.to_numpy(dtype=np.float32)
+        # Extract features
+        X_sample = inner.to_numpy(dtype=np.float32)  # (T_i, F)
+        X_list.append(X_sample)
+
+        # Extract and convert dates to YYYYMMDD format
+        # IMPORTANT: dates must match features exactly (one date per feature row)
+        if has_date_col:
+            # Get dates for the rows that survived NaN filtering (using the index from inner)
+            dates_raw = g_sorted.loc[inner.index, "date"].values
+            
+            # Convert dates to YYYYMMDD integers - MUST match cur_len exactly
+            dates_int = []
+            for d in dates_raw:
+                # Handle NaN dates: use placeholder (0) to maintain length
+                if pd.isna(d):
+                    dates_int.append(0)
+                    continue
+                
+                # Handle different date formats
+                try:
+                    if isinstance(d, str):
+                        # Try parsing string dates
+                        if len(d) == 8 and d.isdigit():
+                            # Already in YYYYMMDD format
+                            dates_int.append(int(d))
+                        else:
+                            dt = pd.to_datetime(d)
+                            dates_int.append(int(dt.strftime("%Y%m%d")))
+                    elif isinstance(d, (pd.Timestamp, np.datetime64)):
+                        dt = pd.to_datetime(d)
+                        dates_int.append(int(dt.strftime("%Y%m%d")))
+                    else:
+                        # Try converting to datetime
+                        dt = pd.to_datetime(d)
+                        dates_int.append(int(dt.strftime("%Y%m%d")))
+                except Exception:
+                    # If date can't be parsed, use placeholder (0) to maintain length
+                    # This ensures dates_array always matches feature length
+                    dates_int.append(0)
+            
+            dates_array = np.array(dates_int, dtype=np.int64)
+            # Sanity check: dates must match feature length exactly
+            if len(dates_array) != cur_len:
+                raise ValueError(
+                    f"Date conversion error: got {len(dates_array)} dates but {cur_len} feature rows "
+                    f"for coord_id={coord_id}"
+                )
+        else:
+            # No dates available - create array of zeros with same length as features
+            dates_array = np.zeros(cur_len, dtype=np.int64)
+
+        dates_list.append(dates_array)
         ids.append(coord_id)
-        seq_len_arr.append(cur_len)
 
         if has_fid:
             fid_val = g["FID"].iloc[0]
@@ -326,8 +373,8 @@ def build_yieldmapping_npz(
             year_val = int(g["harvest_year"].iloc[0])
         else:
             # Fallback: infer from first date string if available
-            if "date" in g.columns:
-                year_val = int(str(g["date"].iloc[0])[:4])
+            if has_date_col and len(dates_array) > 0:
+                year_val = dates_array[0] // 10000
             else:
                 year_val = -1
         years.append(year_val)
@@ -339,25 +386,32 @@ def build_yieldmapping_npz(
 
     # Convert lists to arrays, ensuring N matches
     N_effective = len(ids)
-    X = X[:N_effective]
     coord_id_arr = np.asarray(ids)
     fid_arr = np.asarray(fids)
     year_arr = np.asarray(years)
     crop_arr = np.asarray(crops)
-    seq_len_np = np.asarray(seq_len_arr)
     y_arr = np.asarray(yields, dtype=np.float32)
 
-    print(f"Final dataset: N={N_effective}, T={T_max}, F={F}")
+    # Convert X_list and dates_list to object arrays for variable-length storage
+    X_obj = np.empty(N_effective, dtype=object)
+    X_obj[:] = X_list
+    dates_obj = np.empty(N_effective, dtype=object)
+    dates_obj[:] = dates_list
+
+    # Compute statistics
+    seq_lengths = [len(x) for x in X_list]
+    T_min, T_max, T_mean = min(seq_lengths), max(seq_lengths), np.mean(seq_lengths)
+    print(f"Final dataset: N={N_effective}, T_min={T_min}, T_max={T_max}, T_mean={T_mean:.1f}, F={F}")
 
     # Save npz
     np.savez_compressed(
         output_npz,
-        X=X,
+        X=X_obj,
+        dates=dates_obj,
         coord_id=coord_id_arr,
         FID=fid_arr,
         harvest_year=year_arr,
         crop=crop_arr,
-        seq_length=seq_len_np,
         feature_names=np.array(feature_cols, dtype=object),
     )
     print(f"Wrote npz to: {output_npz}")
