@@ -1,8 +1,8 @@
 #!/bin/bash
 
-#SBATCH --job-name=cybench
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cybench_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cybench_%j.out
+#SBATCH --job-name=phenology
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/phenology_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/phenology_%j.out
 #SBATCH --ntasks=1
 #SBATCH --mem=64G
 #SBATCH --partition=rome
@@ -15,7 +15,7 @@ start_ts=$(date +%s)
 source ~/.bashrc
 conda activate cropbench
 
-python train_naive.py -m +experiment=cybench/linear,cybench/rf
+python train_naive.py -m +experiment=phenology/gdd,phenology/rf,phenology/xgboost
 
 echo "Job finished at:  $(date)"
 end_ts=$(date +%s)

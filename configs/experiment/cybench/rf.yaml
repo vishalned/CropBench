@@ -19,7 +19,7 @@ preprocessing:
   normalize:
     use_normalize: true
     normalize_stats_path: null
-    force_recompute: true # set to true to recompute the stats
+    force_recompute: false # set to true to recompute the stats
 
 log_level: DEBUG
 task_type: regression

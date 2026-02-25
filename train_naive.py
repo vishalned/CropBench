@@ -117,7 +117,13 @@ def main(cfg: DictConfig) -> None:
 
     metrics = get_default_metrics(cfg.task_type)  # regression or classification
     results = {name: fn(y_pred_t, y_true_t) for name, fn in metrics.items()}
-    logger.info(results)
+
+    print("--------------------------------")
+    print("Results:")
+    print("--------------------------------")
+    for name, value in results.items():
+        print(f"{name}: {value}")
+    print("--------------------------------")
 
 
 
