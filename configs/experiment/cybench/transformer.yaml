@@ -1,0 +1,18 @@
+# @package _global_
+defaults:
+  - override /dataset: cybench
+  - override /model: transformer
+  - override /trainer: lightning 
+  - _self_
+
+dataset:
+  dataset_name: maize_DE
+
+seed: 42
+task: regression
+preprocessing:
+  normalize:
+    use_normalize: true
+    force_recompute: false # set to true to recompute the stats
+
+task_type: regression

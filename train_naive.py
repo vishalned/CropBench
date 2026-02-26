@@ -13,6 +13,7 @@ from loguru import logger
 import numpy as np
 from pathlib import Path
 from sys import stdout
+import json
 import hydra
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
@@ -124,6 +125,17 @@ def main(cfg: DictConfig) -> None:
     for name, value in results.items():
         print(f"{name}: {value}")
     print("--------------------------------")
+
+    # Save metrics to JSON (one file per Hydra run directory)
+    metrics_payload = {
+        "dataset_target": str(cfg.dataset._target_),
+        "model_target": str(cfg.model._target_),
+        "task_type": str(cfg.task_type),
+        "model_type": str(cfg.model_type),
+        "metrics": {k: float(v.item()) for k, v in results.items()},
+    }
+    with open("metrics.json", "w") as f:
+        json.dump(metrics_payload, f, indent=2)
 
 
 

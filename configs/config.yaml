@@ -21,6 +21,6 @@ preprocessing:
 
 num_workers: 4
 batch_size: 32
-log_level: DEBUG
+log_level: INFO
 task_type: regression
 model_type: matrix # matrix or sequence, sequence is for GDD or Linear Trend

@@ -18,6 +18,5 @@ preprocessing:
     normalize_stats_path: null
     force_recompute: false # set to true to recompute the stats
 
-log_level: DEBUG
 task_type: regression
 model_type: matrix

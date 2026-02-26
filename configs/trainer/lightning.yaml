@@ -8,4 +8,3 @@ lr: 1e-3
 weight_decay: 0.0
 log_every_n_steps: 50
 
-# Early stopping / checkpointing can be added later via callbacks.

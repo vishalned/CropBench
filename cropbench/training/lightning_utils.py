@@ -289,14 +289,6 @@ class SequenceLightningModule(pl.LightningModule):
                 on_epoch=True,
             )
 
-        self.log(
-            f"{stage}_loss",
-            loss,
-            prog_bar=True,
-            on_step=False,
-            on_epoch=True,
-        )
-
         return loss
         
     def training_step(self, batch, batch_idx: int) -> torch.Tensor:

@@ -20,6 +20,5 @@ preprocessing:
   normalize:
     use_normalize: false
 
-log_level: DEBUG
 task_type: regression
 model_type: sequence

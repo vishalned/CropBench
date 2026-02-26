@@ -19,6 +19,7 @@ from cropbench.datasets.cybench import (
     SOIL_PROPERTIES,
     LOCATION_PROPERTIES,
 )
+import json
 
 from pytorch_lightning.callbacks import RichModelSummary
 
@@ -83,7 +84,23 @@ def main(cfg: DictConfig) -> None:
 
     # Fit + test
     trainer.fit(model, datamodule=dm)
-    trainer.test(model, datamodule=dm)
+    test_results = trainer.test(model, datamodule=dm)
+
+    # test_results is a list of dicts (one per dataloader); take the first.
+    if test_results:
+        flat_metrics = {
+            k: float(v) if not isinstance(v, torch.Tensor) else float(v.item())
+            for k, v in test_results[0].items()
+        }
+        metrics_payload = {
+            "dataset_target": str(cfg.dataset._target_),
+            "model_target": str(cfg.model._target_),
+            "task_type": str(cfg.task_type),
+            "trainer": "lightning",
+            "metrics": flat_metrics,
+        }
+        with open("metrics.json", "w") as f:
+            json.dump(metrics_payload, f, indent=2)
 
 
 if __name__ == "__main__":

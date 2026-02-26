@@ -15,5 +15,4 @@ preprocessing:
     use_normalize: true
     force_recompute: false # set to true to recompute the stats
 
-log_level: DEBUG
 task_type: regression
