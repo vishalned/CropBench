@@ -4,9 +4,10 @@ root_dir: /gpfs/work4/0/prjs1788/CropBench/data/cybench
 preprocess:
   enabled: true
   aggregate_time_series_to: dekad
-  max_season_window_length:
-  trim_to_365: true # this has no effect, since the maximum season window length is computed from the crop calendar
-split:
-  train_split: train
-  val_split: val
-  test_split: test
+
+# give a list of years for each split if you want specific years for each split
+# if null, use the default split (60/20/20)
+train_years: null
+val_years: null
+test_years: null
+

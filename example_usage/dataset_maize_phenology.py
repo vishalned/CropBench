@@ -30,7 +30,13 @@ def main():
         target_column="target_doy",
         split="train",
     )
-
+    x, y, extras = dataset[0]
+    print(f"x: {x.keys()}")
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    print(f"y: {y}")
+    print(f"extras: {extras.keys()}")
+    exit()
     val_dataset = PhenologyTimeSeriesDataset(
         root_dir="/gpfs/work4/0/prjs1788/CropBench/data/phenology",
         crop_name="maize",

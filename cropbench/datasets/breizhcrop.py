@@ -6,13 +6,18 @@ with the CropBench framework.
 """
 
 from typing import Optional
-
+import torch
 import numpy as np
 from torch.utils.data import ConcatDataset
+
 from .base import BaseCropDataset
 
 import breizhcrops as bzh
 
+# we only consider l2a data for now
+FEATURE_GROUPINGS = {
+    "sentinel2": ["B2","B3","B4","B5","B6","B7","B8","B8A","B11","B12"],
+}
 
 def _make_breizhcrops_transform_with_dates(level: str, sequencelength: Optional[int] = None):
     """
@@ -101,14 +106,6 @@ class BreizhCropDataset(BaseCropDataset):
     - Val: frh03
     - Test: frh04
     
-    Returns:
-        __getitem__ returns (x_tensor, y_label, extras_dict) where:
-        - x_tensor: Time series tensor of shape (num_features, sequence_length) with S2_L2A data.
-                     Default: (10, 45) for L2A, (13, 45) for L1C. Time is on the last axis.
-        - y_label: Crop type label as integer tensor (0-12, 13 classes)
-        - extras_dict: Dictionary with 'field_id' and 'dates' keys.
-                       'dates' contains a 1D tensor of YYYYMMDD integers matching the time dimension.
-    
     Args:
         level: Processing level (default: 'L2A')
         root_dir: Root directory for data (optional, passed to breizhcrops)
@@ -193,7 +190,15 @@ class BreizhCropDataset(BaseCropDataset):
         Get a single sample from the dataset.
         
         Returns:
-            Tuple of (time_series, label, extras) where extras contains 'field_id'
+            Tuple of (x_grouped, y, extras) where:
+            - x_grouped: Dictionary with feature tensors:
+                * Sentinel-2 features (1D array tensors): 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B8A', 'B11', 'B12'
+            - y: Crop type label as integer tensor (7 classes)
+            - extras: Dictionary with 'field_id' and 'dates' keys.
+                       'field_id' is the field id of the sample.
+                       'dates' contains a 1D tensor of YYYYMMDD integers matching the time dimension.
+                       'feature_names' contains a list of feature names.
+                       'feature_groupings' contains a dictionary of feature groupings.
         """
         x, y, field_id = self._dataset[idx]
 
@@ -201,7 +206,16 @@ class BreizhCropDataset(BaseCropDataset):
         extras = {"field_id": field_id}
         extras["dates"] = dates
 
-        return feats, y, extras
+        x_grouped = {
+            key: torch.stack(
+                [feats[features.index(feature_name)] for feature_name in features]
+            )
+            for key, features in FEATURE_GROUPINGS.items()
+        }
+        extras["feature_names"] = list(x_grouped.keys())
+        extras["feature_groupings"] = FEATURE_GROUPINGS
+
+        return x_grouped, y, extras
     
     @property
     def num_classes(self) -> int:

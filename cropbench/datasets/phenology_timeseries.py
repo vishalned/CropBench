@@ -40,6 +40,10 @@ import torch
 from .base import BaseCropDataset
 
 
+FEATURE_GROUPINGS = {
+    'meteo': ['temperature_2m', 'daylight_duration'],
+}
+
 class PhenologyTimeSeriesDataset(BaseCropDataset):
     """
     Generic phenology time-series dataset for CropBench.
@@ -128,6 +132,7 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         years = df["year"].to_numpy()
         unique_years = np.unique(years)
         unique_years.sort()
+
         n_years = len(unique_years)
         n_train = max(1, int(0.7 * n_years))
         n_val = max(0, int(0.15 * n_years))
@@ -164,6 +169,21 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         return self._N_split
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
+        '''
+        Returns:
+            Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]
+            - x: Dictionary with feature tensors:
+                * meteo: torch.Tensor of shape (F, T) - fixed-length time series (temperature_2m, daylight_duration)
+            - y: torch.Tensor scalar (regression target)
+            - extras: dict of metadata for that sample
+                - field_id
+                - year
+                - lat
+                - lon
+                - crop_name
+                - bbch_code
+                - dates
+        '''
         if idx < 0 or idx >= self._N_split:
             raise IndexError(f"Index {idx} out of range for dataset of size {self._N_split}")
         real_idx = int(self._indices[idx])
@@ -203,7 +223,22 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
                     value = value.item()
                 extras[key] = value
 
-        return x, y, extras
+        x_grouped = {
+            key: torch.stack(
+                [x[features.index(feature_name)] for feature_name in features]
+            )
+            for key, features in FEATURE_GROUPINGS.items()
+        }
+
+        extras['feature_names'] = list(x_grouped.keys())
+        extras['feature_groupings'] = FEATURE_GROUPINGS
+
+        # Rename coordinate keys for nicer downstream usage
+        extras["latitude"] = extras.pop("lat")
+        extras["longitude"] = extras.pop("lon")
+
+
+        return x_grouped, y, extras
 
     # ------------------------------------------------------------------
     # Shape / meta-information properties

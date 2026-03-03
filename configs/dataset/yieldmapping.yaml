@@ -2,4 +2,3 @@ _target_: cropbench.datasets.YieldMappingSwitzerlandDataset
 
 root_dir: /gpfs/work4/0/prjs1788/CropBench/data/yieldmapping
 crop_name: ww
-target_column: yield

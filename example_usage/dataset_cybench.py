@@ -14,21 +14,36 @@ def main():
     # ------------------------------------------------------------------
     print("Loading CY-Bench dataset (maize, Germany) with RAW daily time series...")
     root_dir = "/gpfs/work4/0/prjs1788/CropBench/data/cybench/"
-    dataset_de_raw = CYBenchYieldDataset("maize_DE", root_dir=root_dir, split="train")
+    dataset_de_raw = CYBenchYieldDataset(
+        "maize_DE", root_dir=root_dir, split="train",
+        preprocess={
+            "enabled": True,
+            "aggregate_time_series_to": "dekad",
+        }
+    )
+
+    # exit()
 
     print(f"Raw dataset size: {len(dataset_de_raw)}")
     print(f"Raw sequence length (max per-sample): {dataset_de_raw.sequence_length}")
     print(f"Number of features: {dataset_de_raw.num_features}")
     print(f"Number of classes: {dataset_de_raw.num_classes}")
     print(f"Crop: {dataset_de_raw.crop}")
-    print(f"Countries: {dataset_de_raw.countries}")
-    print(f"Feature names: {dataset_de_raw.feature_names[:10]}...")  # Show first 10
+    print(f"Country: {dataset_de_raw.country}")
+
 
     # Get a single raw sample (returns tuple: x_dict, y, extras)
     print("\nRaw single sample (first sample):")
     x_dict_raw, y_raw, extras_raw = dataset_de_raw[0]
     print(f"Features dictionary keys: {list(x_dict_raw.keys())}")
-    
+    for key, value in x_dict_raw.items():
+        print(f"  {key}: {value.shape}")
+
+    print(f"Yield: {y_raw.shape}")
+
+    print(f"Extras: {extras_raw.keys()}")
+    exit()
+
     # Separate static and temporal features
     static_features = []
     temporal_features = []

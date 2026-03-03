@@ -13,9 +13,51 @@ def main():
     print("Loading Africa Crop Type Mapping dataset...")
     dataset = AfricaCropTypeMappingDataset(
         root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
-        country='ghana',  # or 'southsudan'
-        split='train'
+        country='southsudan',  # or 'southsudan'
+        split='train',
+        modalities=['s2'],
+        resize_planet=False,
+        calculate_bands=False,
+        normalize=True
     )
+
+    val_dataset = AfricaCropTypeMappingDataset(
+        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
+        country='southsudan',  # or 'southsudan'
+        split='val',
+        modalities=['s2'],
+        resize_planet=False,
+        calculate_bands=False,
+        normalize=True
+    )
+
+    test_dataset = AfricaCropTypeMappingDataset(
+        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
+        country='southsudan',  # or 'southsudan'
+        split='test',
+        modalities=['s2'],
+        resize_planet=False,
+        calculate_bands=False,
+        normalize=True
+    )
+
+    print(f"Train dataset size: {len(dataset)}")
+    print(f"Val dataset size: {len(val_dataset)}")
+    print(f"Test dataset size: {len(test_dataset)}")
+    print(f"Sequence length: {dataset.sequence_length}")
+    print(f"Number of features: {dataset.num_features}")
+    print(f"Number of classes: {dataset.num_classes}")
+
+    x, y, extras = dataset[0]
+    print(f"x: {x.keys()}")
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    print(f"y: {y.shape}")
+    print(f"extras: {extras.keys()}")
+    print(f"feature names: {extras.get('feature_names')}")
+    print(f"feature groupings: {extras.get('feature_groupings')}")
+
+    exit()
 
     dataset_flattened = SpatialFlatteningDataset(dataset)
     dataset_aggregated = TemporalAggregationDataset(dataset)

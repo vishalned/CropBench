@@ -27,6 +27,12 @@ BANDS = {
     'planet': {'4': {'BLUE': 0, 'GREEN': 1, 'RED': 2, 'NIR': 3}}
 }
 
+FEATURE_GROUPINGS = {
+    'sentinel1': ['VV', 'VH', 'RATIO'],
+    'sentinel2': ['BLUE', 'GREEN', 'RED', 'RDED1', 'RDED2', 'RDED3', 'NIR', 'RDED4', 'SWIR1', 'SWIR2'],
+    'planet': ['BLUE', 'GREEN', 'RED', 'NIR']
+}
+
 # Normalization statistics per country
 MEANS = {
     's1': {
@@ -95,7 +101,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     Returns:
         __getitem__ returns (x_dict, y_map, extras_dict) where:
-        - x_dict: Dictionary with keys 's1', 's2', 'planet', each containing 
+        - x_dict: Dictionary with keys 'sentinel1', 'sentinel2', 'planet', each containing 
                  tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps.
                  Time is on the last axis. Raw temporal sequences (no padding).
         - y_map: Crop type label map as tensor of shape (H, W) with integer labels (0-3)
@@ -179,10 +185,10 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         
         Returns:
             Tuple of (x, y, extras) where:
-            - x: Dictionary with keys 's1', 's2', 'planet', each containing 
+            - x: Dictionary with keys 'sentinel1', 'sentinel2', 'planet', each containing 
                  tensors of shape (C, H, W, T)
             - y: Label tensor of shape (H, W) with crop type labels
-            - extras: Dictionary with 'location_id' key
+            - extras: Dictionary with keys: 'location_id', 'dates', 'feature_names', 'feature_groupings'
         """
         loc_id = f'{self._y_array[idx].item():06d}'
         location_id = self._y_array[idx].item()
@@ -195,13 +201,24 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         
         # Metadata / dates
         dates = self.get_metadata(idx)
-        
+
+        x_renamed = {}
+        for modality in x.keys():
+            if modality == 's1':
+                x_renamed['sentinel1'] = x[modality]
+            elif modality == 's2':
+                x_renamed['sentinel2'] = x[modality]
+            elif modality == 'planet':
+                x_renamed['planet'] = x[modality]
+
         # Return extras dict with location_id and dates (for temporal wrappers)
         extras = {
             'location_id': location_id,
             'dates': dates,
+            'feature_names': list(x_renamed.keys()),
+            'feature_groupings': {key: value for key, value in FEATURE_GROUPINGS.items() if key in x_renamed.keys()},
         }
-        return x, y, extras
+        return x_renamed, y, extras
     
     def _get_input(self, loc_id: str) -> Dict[str, torch.Tensor]:
         """Load and process input satellite imagery."""
@@ -323,7 +340,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
             # S1 has 3 bands
             # Planet has 4 base + 2 calculated = 6
             # Total: 12 + 3 + 6 = 21 features
-            base_features = 12 + 3 + 6  # s2 + s1 + planet
+            base_features = 12  # s2 base bands
             self._num_features = base_features
         return self._num_features
     

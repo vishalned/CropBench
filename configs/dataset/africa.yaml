@@ -3,5 +3,5 @@ root_dir: /gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0
 modalities: [s2]
 country: ghana
 resize_planet: false
-calculate_bands: true
+calculate_bands: false
 normalize: true
