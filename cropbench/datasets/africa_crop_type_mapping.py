@@ -106,8 +106,10 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
                  Time is on the last axis. Raw temporal sequences (no padding).
         - y_map: Crop type label map as tensor of shape (H, W) with integer labels (0-3)
         - extras_dict: Dictionary with 'location_id' and 'dates' keys.
-                       'dates' is a dict mapping modality keys ('s1', 's2', 'planet') to
+                       'dates' is a dict mapping modality keys ('sentinel1', 'sentinel2', 'planet') to
                        1D tensors of YYYYMMDD integers matching each modality's time dimension.
+                       'feature_names' contains a list of feature names.
+                       'feature_groupings' contains a dictionary of feature groupings.
     
     Supported countries:
         - 'ghana' (or 'official')
