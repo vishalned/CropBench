@@ -1,10 +1,51 @@
 _target_: cropbench.models.cropfm.CropFMBackbonePooled
-input_size: 10
-static_size: 10
-num_classes: 10
-embedding_dim: 128
-encoder_depth: 6
+
+# These are not used directly by CropFMBackbonePooled but kept for
+# compatibility with other backbones.
+input_size: 0
+static_size: 0
+
+# For CYBench yield forecasting this should be 1 (regression target).
+num_classes: 1
+
+embedding_dim: 256
+encoder_depth: 4
 encoder_num_heads: 8
 mlp_ratio: 4.0
-max_sequence_length: 1000
+max_sequence_length: 512
 use_pos_embedding: true
+
+# Path to a pretrained CropFM checkpoint (optional). When set, train_fm.py
+# will call backbone.load_from_cropfm_checkpoint(pretrained_ckpt_path).
+pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt
+# pretrained_ckpt_path: null
+
+# Modality configuration: group CYBench feature names into logical modalities.
+modalities_config:
+  modality_list:
+    meteo_soilmoisture:
+      variables:
+        - tmin
+        - tmax
+        - tavg
+        - prec
+        - cwb
+        - rad
+        - ssm
+    vegetation:
+      variables:
+        - fpar
+        - ndvi
+    static:
+      variables:
+        - awc
+        - bulk_density
+        - latitude
+        - longitude
+
+# Explicitly declare which modalities are temporal vs static for metadata.
+temporal_modalities:
+  - meteo_soilmoisture
+  - vegetation
+static_modalities:
+  - static

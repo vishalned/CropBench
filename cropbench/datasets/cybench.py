@@ -884,10 +884,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         # Convert numpy arrays to tensors
         x_dict_tensors: Dict[str, torch.Tensor] = {}
         for key, value in x_dict.items():
-            if isinstance(value, np.ndarray):
-                x_dict_tensors[key] = torch.from_numpy(value).float()
-            else:
-                x_dict_tensors[key] = torch.tensor(value, dtype=torch.float32)
+            x_dict_tensors[key] = torch.tensor(value, dtype=torch.float32)
 
         return x_dict_tensors, y, extras
     

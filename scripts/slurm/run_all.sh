@@ -4,7 +4,7 @@
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_all_%j.out
 #SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_all_%j.out
 #SBATCH --ntasks=1
-#SBATCH --mem=64G
+#SBATCH --mem=200G
 #SBATCH --partition=rome
 #SBATCH --cpus-per-task=4
 #SBATCH --time=2-00:00:00
@@ -16,33 +16,33 @@ source ~/.bashrc
 conda activate cropbench
 ####### NAIVE BASELINES #######
 EXPERIMENTS=(
-    "cybench/linear"
-    "cybench/rf"
-    "cybench/xgboost"
-    "phenology/gdd"
-    "phenology/rf"
-    "phenology/xgboost"
-    "yieldmapping_switzerland/rf"
-    "breizhcrop/rf"
+    # "cybench/linear"
+    # "cybench/rf"
+    # "cybench/xgboost"
+    # "phenology/gdd"
+    # "phenology/rf"
+    # "phenology/xgboost"
+    # "yieldmapping_switzerland/rf"
+    # "breizhcrop/rf"
     "africa/southsudan"
-    "africa/ghana"
+    # "africa/ghana"
 )
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running naive baselines: $experiment_list"
-python train_naive.py -m +experiment="$experiment_list"
+python train_naive.py -m +experiment="$experiment_list" log_level=DEBUG
 
 
-####### NEURAL NETWORKS #######
-EXPERIMENTS=(
-    "cybench/lstm"
-    "cybench/transformer"
-    "phenology/transformer"
-    "phenology/lstm"
-)
-experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
-echo "Running neural networks: $experiment_list"
-python train_nn.py -m +experiment="$experiment_list"
+# ####### NEURAL NETWORKS #######
+# EXPERIMENTS=(
+#     "cybench/lstm"
+#     "cybench/transformer"
+#     "phenology/transformer"
+#     "phenology/lstm"
+# )
+# experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
+# echo "Running neural networks: $experiment_list"
+# python train_nn.py -m +experiment="$experiment_list"
 
 
 echo "Job finished at:  $(date)"

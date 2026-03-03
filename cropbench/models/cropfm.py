@@ -21,7 +21,8 @@ Usage:
 """
 
 import math
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Dict, List, Tuple, Optional, Any, Union
+from collections.abc import Mapping
 
 import numpy as np
 import torch
@@ -368,6 +369,7 @@ class CropFMBackbonePooled(nn.Module):
         use_pos_embedding: bool = True,
         temporal_modalities: Optional[List[str]] = None,
         static_modalities: Optional[List[str]] = None,
+        **kwargs: Any,
     ):
         super().__init__()
 
@@ -378,7 +380,7 @@ class CropFMBackbonePooled(nn.Module):
 
         modality_dims: Dict[str, int] = {}
         for mod_name, cfg in mod_cfg.items():
-            if isinstance(cfg, dict) and "variables" in cfg:
+            if isinstance(cfg, Mapping) and "variables" in cfg:
                 modality_dims[mod_name] = len(cfg["variables"])
             elif isinstance(cfg, int):
                 modality_dims[mod_name] = cfg
@@ -420,53 +422,112 @@ class CropFMBackbonePooled(nn.Module):
 
         self.apply(_init)
 
+    def reinit_tokenizer(self) -> None:
+        """
+        Reinitialize tokenizer projections and mask tokens from scratch.
+
+        Useful when loading a pretrained checkpoint whose tokenizer semantics
+        (e.g. variables per modality) do not match the current task: the
+        encoder can still reuse pretrained weights, while the tokenizer is
+        reset for the new configuration.
+        """
+        for m in self.tokenizer.modules():
+            if isinstance(m, nn.Linear):
+                nn.init.xavier_uniform_(m.weight)
+                if m.bias is not None:
+                    nn.init.constant_(m.bias, 0.0)
+
+        # non_valid_mask_tokens are learned embeddings per modality; match the
+        # original initialization scheme (normal with std 0.02).
+        for p in self.tokenizer.non_valid_mask_tokens.values():
+            nn.init.normal_(p, mean=0.0, std=0.02)
+
+    def debug_model_keys(self, ckpt_path: str):
+        # 1. Get Model Keys
+        model_keys = set(self.state_dict().keys())
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        raw_state = ckpt.get("state_dict", ckpt)
+        ckpt_keys = set(raw_state.keys())
+        common = model_keys.intersection(ckpt_keys)
+        only_in_model = model_keys - ckpt_keys
+        only_in_ckpt = ckpt_keys - model_keys
+        print(f"\n--- Key Comparison for {ckpt_path} ---")
+        print(f"\nCommon Keys ({len(common)}):")
+        for k in sorted(list(common))[:10]: # Showing first 10 for brevity
+            print(f"  - {k}")
+        if len(common) > 10: print(f"  ... (+{len(common)-10} more)")
+
+        print(f"\nOnly in Your Local Model ({len(only_in_model)}):")
+        for k in sorted(list(only_in_model)):
+            print(f"  - {k}")
+
+        print(f"\nOnly in Checkpoint (Ignored) ({len(only_in_ckpt)}):")
+        for k in sorted(list(only_in_ckpt)):
+            print(f"  - {k}")
+        print(f"\n----------------------------")
+
     @torch.no_grad()
     def load_from_cropfm_checkpoint(
         self,
         ckpt_path: str,
-        map_location: str | torch.device = "cpu",
-        strict: bool = False,
+        map_location: Union[str, torch.device] = "cpu",
     ) -> None:
+        """
+        Smart-loads CropFM weights. If shapes mismatch (e.g., new modalities), 
+        it keeps the current model's initialized weights for those specific layers.
+        """
         ckpt = torch.load(ckpt_path, map_location=map_location, weights_only=False)
-        state_dict = ckpt.get("state_dict", ckpt)
+        # Handle both raw state_dicts and Lightning/HF checkpoints
+        raw_state = ckpt.get("state_dict", ckpt)
 
-        # Build backbone_state from checkpoint
-        backbone_state: Dict[str, torch.Tensor] = {}
-        for k, v in state_dict.items():
-            if k.startswith("model.tokenizer.") or k.startswith("model.encoder."):
-                new_k = k[len("model.") :]
-                backbone_state[new_k] = v
 
-        # Compare to current model state. 
-        # for eample: if s2 is present, but we dont have all bands, we just reinit the tokenizer for s2.
         model_state = self.state_dict()
-        filtered: Dict[str, torch.Tensor] = {}
-        skipped_shape: Dict[str, tuple[torch.Size, torch.Size]] = {}
-        skipped_missing_in_model: list[str] = []
-
-        for k, v in backbone_state.items():
-            if k not in model_state:
-                skipped_missing_in_model.append(k)
-                continue
-            if v.shape != model_state[k].shape:
-                skipped_shape[k] = (v.shape, model_state[k].shape)
-                continue
-            filtered[k] = v
-
-        # Load only compatible keys
-        self.load_state_dict(filtered, strict=strict)
+        payload = {}
         
-        if skipped_missing_in_model:
-            print(f"--- Skipped {len(skipped_missing_in_model)} keys "
-                f"not present in model (e.g. {skipped_missing_in_model[:5]})")
-        if skipped_shape:
-            examples = list(skipped_shape.items())[:5]
-            msg_lines = [
-                f"  -- {k}: ckpt {ckpt_shape} vs model {model_shape}"
-                for k, (ckpt_shape, model_shape) in examples
-            ]
-            print(f"--- Skipped {len(skipped_shape)} keys due to shape mismatch:\n"
-                + "\n".join(msg_lines))
+        stats = {
+            "matched": [],
+            "shape_mismatch": [],
+            "not_in_model": [],
+            "missing_in_ckpt": []
+        }
+
+        for k, v in raw_state.items():
+            # Remove 'model.' prefix if present in checkpoint but not in self
+            target_key = k.replace("model.", "") if k.startswith("model.") else k
+            
+            if target_key not in model_state:
+                stats["not_in_model"].append(target_key)
+                continue
+                
+            if v.shape == model_state[target_key].shape:
+                payload[target_key] = v
+                stats["matched"].append(target_key)
+            else:
+                stats["shape_mismatch"].append((target_key, list(v.shape), list(model_state[target_key].shape)))
+
+        # Identify what we didn't find in the checkpoint at all
+        for k in model_state.keys():
+            if k not in payload:
+                stats["missing_in_ckpt"].append(k)
+
+        # Perform the load
+        self.load_state_dict(payload, strict=False)
+
+        # --- Insightful Logging ---
+        print(f"--- [CropFM Load Report] ---")
+        print(f"---- Successfully matched: {len(stats['matched'])} tensors.")
+        
+        if stats["shape_mismatch"]:
+            print(f"---- Shape Mismatches (Kept current initialization): {len(stats['shape_mismatch'])}")
+            for name, ckpt_s, mod_s in stats["shape_mismatch"][:3]: # Show first 3
+                print(f"   - {name}: {ckpt_s} -> {mod_s}")
+                
+        if stats["missing_in_ckpt"]:
+            # Filter for 'important' missing keys like encoder/tokenizer
+            important_missing = [k for k in stats["missing_in_ckpt"] if "encoder" in k or "tokenizer" in k]
+            print(f"---- Missing from Checkpoint: {len(important_missing)}")
+
+        print(f"----------------------------")
 
     # freezing / unfreezing
 
@@ -560,7 +621,7 @@ class CropFMBackbonePooled(nn.Module):
 
         return week_indices, is_temporal, modality_indices
 
-    def forward(self, batch: Dict[str, Dict[str, Any]]) -> torch.Tensor:
+    def encode(self, batch: Dict[str, Dict[str, Any]]) -> torch.Tensor:
         data_dict: Dict[str, torch.Tensor] = {}
         valid_mask_dict: Dict[str, Optional[torch.Tensor]] = {}
 
@@ -594,3 +655,14 @@ class CropFMBackbonePooled(nn.Module):
         # Mean pooling over all tokens; if you prefer temporal-only, you can mask here
         global_repr = encoded.mean(dim=1)  # (B, D)
         return global_repr
+
+    def forward(self, batch: Dict[str, Dict[str, Any]]) -> torch.Tensor:
+        """
+        Apply encoder and classification head.
+
+        This keeps `encode` available for feature extraction while `forward`
+        returns logits suitable for training.
+        """
+
+        features = self.encode(batch)
+        return self.head(features)
