@@ -11,12 +11,7 @@ from omegaconf import DictConfig
 from torch.utils.data import DataLoader
 from torch.optim.lr_scheduler import LinearLR, CosineAnnealingLR, SequentialLR, ConstantLR
 
-from cropbench.transforms import (
-    SpatialFlatteningDataset,
-    TemporalAggregationDataset,
-    NormalizedDataset,
-    compute_dataset_stats,
-)
+from cropbench.training.utils import apply_preprocessing
 from cropbench.training.metrics import get_default_metrics
 from cropbench.datasets import CYBenchYieldDataset
 from cropbench.datasets.cybench import (
@@ -25,60 +20,27 @@ from cropbench.datasets.cybench import (
     LOCATION_PROPERTIES,
 )
 from cropbench.models import CropFMBackbonePooled
+from cropbench.MODALITY_ROLES import MODALITY_ROLES
+# lets define a new timeseriesdatamodule
+from typing import Any, Dict, Optional, Tuple, List
 
-
-@dataclass
-class PreprocessingConfig:
-    spatial_flatten: bool
-    temporal_freq: Optional[str]
-    temporal_strategy: str
-    normalize: bool
-    normalize_stats_path: Optional[str]
-    force_recompute: bool
-
-
-def apply_preprocessing(ds, cfg: DictConfig):
-    """
-    Mirror the preprocessing logic from train_naive.apply_preprocessing,
-    so that naive baselines and Lightning models see the same data.
-    """
-    spatial_cfg = cfg.preprocessing.spatial
-    temporal_cfg = cfg.preprocessing.temporal
-    normalize_cfg = cfg.preprocessing.normalize
-
-    if spatial_cfg.get("use_spatial_flatten"):
-        ds = SpatialFlatteningDataset(ds)
-
-    if temporal_cfg.get("use_temporal_freq"):
-        ds = TemporalAggregationDataset(
-            ds,
-            freq=temporal_cfg.get("use_temporal_freq"),
-            strategy=temporal_cfg.get("use_temporal_strategy", "mean"),
-        )
-
-    if normalize_cfg.get("use_normalize"):
-        # If the stats_path is not set, use the root of the dataset
-        if normalize_cfg.get("normalize_stats_path") is None:
-            normalize_cfg.normalize_stats_path = (
-                Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
-            )
-        stats_path = str(normalize_cfg.get("normalize_stats_path"))
-        compute_dataset_stats(
-            ds,
-            path=stats_path,
-            force_recompute=normalize_cfg.get("force_recompute"),
-        )
-        ds = NormalizedDataset(ds, stats_path)
-
-    return ds
-
+import pytorch_lightning as pl
+import torch
+from hydra.utils import instantiate
+from omegaconf import DictConfig
+from torch.utils.data import DataLoader
 
 class TimeSeriesDataModule(pl.LightningDataModule):
     """
-    Generic DataModule that:
-    - Instantiates cfg.dataset for train/val/test,
-    - Applies the same preprocessing stack as train_naive,
+    Generic DataModule for dict-style time-series datasets.
+
+    - Instantiates cfg.dataset for train/val/test.
+    - Applies the same preprocessing stack as train_naive (via apply_preprocessing).
     - Exposes num_classes / sequence_length / num_features.
+    - Uses a single collate that:
+        * concatenates temporal modalities into (B, F_ts, T)
+        * concatenates static modalities into (B, S)
+        * leaves extras as a list[dict]
     """
 
     def __init__(self, cfg: DictConfig):
@@ -89,6 +51,7 @@ class TimeSeriesDataModule(pl.LightningDataModule):
         self.test_ds = None
 
     def setup(self, stage: Optional[str] = None) -> None:
+
         splits: Dict[str, Any] = {}
         for split in ["train", "val", "test"]:
             ds = instantiate(self.cfg.dataset, split=split)
@@ -101,87 +64,15 @@ class TimeSeriesDataModule(pl.LightningDataModule):
 
         self.num_classes = getattr(self.train_ds, "num_classes", 1)
         self.sequence_length = getattr(self.train_ds, "sequence_length", 0)
-        self.num_features = getattr(self.train_ds, "num_features", 0)
+        self.num_features = getattr(self.train_ds, "num_features", 0) # carried over from the dataset
+        self.modality_roles = self._get_modality_roles() # groupings of features into temporal and static modalities
 
-    def _get_collate_fn(self):
-        """
-        Choose a collate_fn when needed.
-
-        For CYBench, the default PyTorch collate cannot handle datetime64 dates
-        in extras; we provide a custom collate that:
-        - stacks only numeric feature tensors into (B, F, T),
-        - leaves extras as a simple list of dicts.
-        """
+    def _get_modality_roles(self) -> Dict[str, List[str]]:
         base = self.train_ds
         while hasattr(base, "_dataset"):
             base = base._dataset
-
-        if isinstance(base, CYBenchYieldDataset):
-
-            def cybench_collate(
-                batch: List[Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]]
-            ):
-                xs: List[torch.Tensor] = []
-                statics: List[torch.Tensor] = []
-                ys: List[torch.Tensor] = []
-                extras_list: List[Dict[str, Any]] = []
-
-                for x_dict, y, extras in batch:
-                    # x_dict: {feature_name: tensor}
-                    temporal_parts: List[torch.Tensor] = []
-                    static_parts: List[torch.Tensor] = []
-
-                    for key in sorted(x_dict.keys()):
-                        v = x_dict[key]
-                        if not isinstance(v, torch.Tensor):
-                            v = torch.as_tensor(v)
-
-                        if key in TIME_SERIES_PREDICTORS:
-                            # Temporal series: expect 1D (T,)
-                            if v.dim() != 1:
-                                raise RuntimeError(
-                                    f"Expected 1D temporal tensor for '{key}', got shape {tuple(v.shape)}"
-                                )
-                            temporal_parts.append(v.unsqueeze(1))  # (T, 1)
-                        elif key in SOIL_PROPERTIES or key in LOCATION_PROPERTIES:
-                            # Static features: treat as scalars
-                            if v.dim() == 0:
-                                static_parts.append(v.view(1))  # (1,)
-                            elif v.dim() == 1 and v.numel() == 1:
-                                static_parts.append(v.view(1))
-                            else:
-                                raise RuntimeError(
-                                    f"Expected scalar static tensor for '{key}', got shape {tuple(v.shape)}"
-                                )
-
-                    if not temporal_parts:
-                        raise RuntimeError(
-                            "CYBench collate: no temporal features found in x_dict."
-                        )
-
-                    # Temporal: (T, F_ts) -> (F_ts, T)
-                    x_ts = torch.cat(temporal_parts, dim=1)
-                    xs.append(x_ts.transpose(0, 1))
-
-                    # Static: (S,)
-                    if static_parts:
-                        static_vec = torch.cat(static_parts, dim=0)
-                    else:
-                        static_vec = torch.empty(0, dtype=torch.float32)
-                    statics.append(static_vec)
-
-                    ys.append(y)
-                    extras_list.append(extras)
-
-                x_batch = torch.stack(xs, dim=0)  # (B, F_ts, T)
-                static_batch = torch.stack(statics, dim=0)  # (B, S)
-                y_batch = torch.stack(ys, dim=0)
-                return x_batch, static_batch, y_batch, extras_list
-
-            return cybench_collate
-
-        # Default: let PyTorch use its standard collate
-        return None
+        cls_name = type(base).__name__
+        return MODALITY_ROLES[cls_name]
 
     def train_dataloader(self) -> DataLoader:
         return DataLoader(
@@ -190,7 +81,6 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             shuffle=True,
             num_workers=self.cfg.num_workers,
             pin_memory=True,
-            collate_fn=self._get_collate_fn(),
         )
 
     def val_dataloader(self) -> DataLoader:
@@ -200,7 +90,6 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             shuffle=False,
             num_workers=self.cfg.num_workers,
             pin_memory=True,
-            collate_fn=self._get_collate_fn(),
         )
 
     def test_dataloader(self) -> DataLoader:
@@ -210,7 +99,6 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             shuffle=False,
             num_workers=self.cfg.num_workers,
             pin_memory=True,
-            collate_fn=self._get_collate_fn(),
         )
 
 
@@ -406,35 +294,27 @@ class SequenceLightningModule(pl.LightningModule):
 
     def forward(
         self,
-        x: torch.Tensor,
-        lengths: Optional[torch.Tensor] = None,
-        x_static: Optional[torch.Tensor] = None,
+        x_dict: Dict[str, torch.Tensor],
+        extras: Dict[str, Any],
     ) -> torch.Tensor:
-        return self.backbone(x, lengths=lengths, x_static=x_static)
+
+        return self.backbone(
+            x_dict, 
+            extras, 
+            self.trainer.datamodule.modality_roles
+        )
 
     def _step(self, batch: Tuple[Any, ...], stage: str) -> torch.Tensor:
-        # Support batches with or without static features:
-        # - (x, y, extras)
-        # - (x, x_static, y, extras)
-        if len(batch) == 4:
-            x, x_static, y, extras = batch
-        elif len(batch) == 3:
-            x, y, extras = batch
-            x_static = None
-        else:
-            raise RuntimeError(f"Unexpected batch structure with length {len(batch)}")
+        x_dict, y, extras = batch
 
-        # For most time-series datasets (Phenology / Yieldmapping / CYBench collate),
-        # x is a tensor of shape (B, F, T). Convert to (B, T, F) for the backbone.
-        if isinstance(x, torch.Tensor) and x.dim() == 3:
-            x_seq = x.permute(0, 2, 1)  # (B, T, F)
-            lengths = None
-        else:
-            raise NotImplementedError(
-                "SequenceLightningModule currently expects x to be a tensor of shape (B, F, T)."
-            )
-
-        logits = self.forward(x_seq, lengths=lengths, x_static=x_static)
+        # x_dict is a dictionary of tensors with time at the last axis. 
+        # we need to convert it to a tensor of shape (B, T, F) 
+        # we leave static features as is i.e (B, S)
+        for key, value in x_dict.items():
+            if value.dim() == 3:
+                x_dict[key] = value.permute(0, 2, 1)
+        
+        logits = self.forward(x_dict, extras)
 
         if self.task_type == "regression":
             loss = self.loss_fn(logits, y.float())

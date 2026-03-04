@@ -1,6 +1,6 @@
 _target_: cropbench.datasets.AfricaCropTypeMappingDataset
 root_dir: /gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0
-modalities: [s2]
+modalities: [sentinel2]
 country: ghana
 resize_planet: false
 calculate_bands: false

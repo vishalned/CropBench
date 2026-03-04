@@ -8,75 +8,24 @@ Uses Hydra config (`configs/config.yaml`) and supports:
 Deep models (LSTM / Transformer) are handled by a separate Lightning-based script.
 """
 
-import torch
 from loguru import logger
 import numpy as np
-from pathlib import Path
-from sys import stdout
+import torch
 import json
-import hydra
 from hydra.utils import instantiate
-from omegaconf import DictConfig, OmegaConf
-from cropbench.transforms import SpatialFlatteningDataset, TemporalAggregationDataset, NormalizedDataset, compute_dataset_stats
+from omegaconf import DictConfig
 from cropbench.transforms import dataset_to_matrix
 from cropbench.training.metrics import get_default_metrics
+from cropbench.training.utils import apply_preprocessing
+from cropbench.transforms import collect_sequences, collect_years_and_targets
 
 
-def collect_sequences(ds):
-    """Helper for sequence models like GDD that operate on (T, F) arrays."""
-    X_list, y_list = [], []
-    for x, y, _ in ds:
-        # Convert (C, T) -> (T, C) if the baseline expects time-first
-        X_list.append(x.numpy().T if isinstance(x, torch.Tensor) else x.T)
-        y_list.append(y.item() if isinstance(y, torch.Tensor) else y)
-    return X_list, np.array(y_list)
 
-
-def collect_years_and_targets(ds, year_key: str = "year"):
+def train_naive(cfg: DictConfig) -> None:
     """
-    Helper for year-trend baselines that fit y ≈ a + b * year.
-
-    Extracts a 1D array of years from extras[year_key] and a 1D array of targets.
+    Train a naive baseline model.
     """
-    years, targets = [], []
-    for _, y, extras in ds:
-        if year_key not in extras:
-            raise KeyError(f"extras does not contain required key '{year_key}'")
-        years.append(extras[year_key])
-        targets.append(y.item() if isinstance(y, torch.Tensor) else y)
-    return np.asarray(years, dtype=np.float64), np.asarray(targets, dtype=np.float64)
-
-
-def apply_preprocessing(ds, cfg):
-    spatial_cfg, temporal_cfg, normalize_cfg = cfg.preprocessing.spatial, cfg.preprocessing.temporal, cfg.preprocessing.normalize
-    if spatial_cfg.get("use_spatial_flatten"):
-        logger.debug("Applying spatial flattening")
-        ds = SpatialFlatteningDataset(ds)
-    if temporal_cfg.get("use_temporal_freq"):
-        logger.debug("Applying temporal aggregation")
-        ds = TemporalAggregationDataset(ds, freq=temporal_cfg.get("use_temporal_freq"))
-    if normalize_cfg.get("use_normalize"):
-        logger.debug("Applying normalization")
-        # Logic to get/compute stats
-        # if the stats_path is not set, use the root of the dataset
-        if normalize_cfg.get("normalize_stats_path") is None:
-            normalize_cfg.normalize_stats_path = Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
-        compute_dataset_stats(ds, path=str(normalize_cfg.get("normalize_stats_path")), force_recompute=normalize_cfg.get("force_recompute"))
-        ds = NormalizedDataset(ds, stats_path=str(normalize_cfg.normalize_stats_path))
-    return ds
-
-@hydra.main(config_path="configs", config_name="config")
-def main(cfg: DictConfig) -> None:
-
-    print(OmegaConf.to_yaml(cfg))
-    # remove any existing log handlers
-    logger.remove()
-    logger.add(stdout, level=str(cfg.log_level))
-
-    logger.debug("Starting naive baseline training entrypoint.")
-    logger.debug("Full config:\n{}", OmegaConf.to_yaml(cfg))
-
-
+    
     splits = {}
     for s in ["train", "val", "test"]:
         ds = instantiate(cfg.dataset, split=s)
@@ -87,8 +36,9 @@ def main(cfg: DictConfig) -> None:
 
     if cfg.model_type == "matrix":
         logger.debug("Converting train and test sets to matrix format")
-        X_train, y_train, _ = dataset_to_matrix(splits["train"])
-        X_test, y_test, _ = dataset_to_matrix(splits["test"])
+        X_train, y_train, _ = dataset_to_matrix(splits["train"], max_samples=1000)
+        X_test, y_test, _ = dataset_to_matrix(splits["test"], max_samples=1000)
+
     elif cfg.model_type == "sequence":
         # For GDD or other classic sequence baselines that consume (T, F) arrays
         logger.debug("Collecting sequences from train and test sets for sequence model")
@@ -136,9 +86,3 @@ def main(cfg: DictConfig) -> None:
     }
     with open("metrics.json", "w") as f:
         json.dump(metrics_payload, f, indent=2)
-
-
-
-if __name__ == "__main__":
-    main()
-

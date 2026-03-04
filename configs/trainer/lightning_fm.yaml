@@ -1,4 +1,4 @@
-kind: lightning
+type: lightning_fm
 max_epochs: 50
 accelerator: auto
 devices: 1

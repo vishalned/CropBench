@@ -350,8 +350,6 @@ class CropFMBackbonePooled(nn.Module):
     DEFAULT_STATIC_MODALITIES = [
         'soil',
         'elevation',
-        'worldcereal_cropmask',
-        'worldcereal_cropcalendar',
         'encoded_coordinates',
     ]
 

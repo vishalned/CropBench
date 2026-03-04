@@ -702,6 +702,21 @@ class CYBenchYieldDataset(BaseCropDataset):
         """Return the number of samples in the dataset."""
         return len(self._df_y)
     
+    def _convert_dates_to_int(self, dates: Any) -> torch.Tensor:
+        """
+        Convert a 1D array-like of dates to int64 YYYYMMDD values.
+
+        Accepts:
+        - numpy datetime64 arrays (e.g. df_loc.index.values)
+        - lists/arrays that can be cast to datetime64[D]
+        Returns:
+        - torch.LongTensor of shape (T,) with YYYYMMDD integers
+        """
+        dates_np = np.asarray(dates).astype("datetime64[D]")
+        date_strs = dates_np.astype(str)
+        yyyymmdd = np.array([int(s.replace("-", "")) for s in date_strs], dtype=np.int64)
+        return torch.from_numpy(yyyymmdd)
+    
     def __getitem__(self, idx: int) -> Tuple[Dict[str, Any], torch.Tensor, Dict[str, Any]]:
         """
         Get a single sample from the dataset.
@@ -830,13 +845,13 @@ class CYBenchYieldDataset(BaseCropDataset):
 
                     for col, values in ts_data.items():
                         sample[col] = values
-                        sample[KEY_DATES][col] = dates
+                        sample[KEY_DATES][col] = self._convert_dates_to_int(dates)
                 else:
                     # Raw (un-preprocessed) temporal data: just expose as-is
                     for col in df_loc.columns:
                         sample[col] = df_loc[col].values
                         # Store dates for this feature
-                        sample[KEY_DATES][col] = df_loc.index.values
+                        sample[KEY_DATES][col] = self._convert_dates_to_int(df_loc.index.values)
         
         # Convert to tuple format for BaseCropDataset compatibility
         # Extract target and core metadata

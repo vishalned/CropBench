@@ -4,4 +4,3 @@ nhead: 4
 num_encoder_layers: 2
 dim_feedforward: 128
 dropout: 0.1
-static_size: 0

@@ -5,7 +5,6 @@ from sys import stdout
 import pytorch_lightning as pl
 import torch
 from loguru import logger
-import hydra
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
@@ -13,45 +12,38 @@ from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
     SequenceLightningModule,
 )
-from cropbench.datasets import CYBenchYieldDataset
-from cropbench.datasets.cybench import (
-    TIME_SERIES_PREDICTORS,
-    SOIL_PROPERTIES,
-    LOCATION_PROPERTIES,
-)
 import json
-
+from typing import Dict, List
 from pytorch_lightning.callbacks import RichModelSummary
 
 
-@hydra.main(config_path="configs", config_name="config")
-def main(cfg: DictConfig) -> None:
-    # remove any existing log handlers
-    logger.remove()
-    logger.add(stdout, level=str(cfg.log_level))
+def _infer_input_size(sample: Dict[str, torch.Tensor], modality_roles: Dict[str, List[str]]) -> int:
+    """
+    Infer the input size for the model based on the sample and modality roles.
 
-    logger.debug("Starting neural network training entrypoint.")
-    logger.debug("Full config:\n{}", OmegaConf.to_yaml(cfg))
+    This is before the training module, hence the shape is (F, T) or (F)
+    """
+    x, y, extras = sample
+    temporal_features = []
+    static_features = []
+    for key, value in x.items():
+        if key in modality_roles["temporal"]:
+            temporal_features.append(value.shape[0])
+        elif key in modality_roles["static"]:
+            static_features.append(value.shape[0])
+    return sum(temporal_features), sum(static_features)
 
+def train_nn(cfg: DictConfig) -> None:
+    """
+    Train a neural network model.
+    """
     # Data
     dm = TimeSeriesDataModule(cfg)
     dm.setup()
+    input_size, static_size = _infer_input_size(dm.train_ds[0], dm.modality_roles)
 
-    # Decide input_size / static_size for the sequence backbone.
-    # For CYBench (dict-style x with temporal + static predictors), use:
-    # - input_size = number of temporal predictors
-    # - static_size = number of static predictors
-    # For other datasets, fall back to dm.num_features and static_size=0.
-    base_ds = dm.train_ds
-    while hasattr(base_ds, "_dataset"):
-        base_ds = base_ds._dataset
-
-    if isinstance(base_ds, CYBenchYieldDataset):
-        input_size = len(TIME_SERIES_PREDICTORS)
-        static_size = len(SOIL_PROPERTIES) + len(LOCATION_PROPERTIES)
-    else:
-        input_size = dm.num_features
-        static_size = 0
+    logger.info(f"Number of input temporal features: {input_size}")
+    logger.info(f"Number of input static features: {static_size}")
 
     # Model backbone (LSTM / Transformer) from existing configs
     backbone = instantiate(
@@ -101,8 +93,3 @@ def main(cfg: DictConfig) -> None:
         }
         with open("metrics.json", "w") as f:
             json.dump(metrics_payload, f, indent=2)
-
-
-if __name__ == "__main__":
-    main()
-

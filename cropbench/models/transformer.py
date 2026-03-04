@@ -8,12 +8,11 @@ transformer encoder, mean pooling (optionally with mask), linear head.
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Optional, Dict, Any, List
 
 import torch
 import torch.nn as nn
 from loguru import logger
-
 
 def _sinusoidal_encoding(seq_len: int, d_model: int, device: torch.device) -> torch.Tensor:
     """(T, d_model) sinusoidal positional encoding."""
@@ -55,7 +54,6 @@ class TransformerBaseline(nn.Module):
         self.num_classes = num_classes
         self._is_regression = num_classes == 1
         self.static_size = static_size
-
         self.input_proj = nn.Linear(input_size, d_model)
         self.dropout = nn.Dropout(dropout)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -73,15 +71,15 @@ class TransformerBaseline(nn.Module):
         self._pe: Optional[torch.Tensor] = None
         logger.debug(
             "Initialized TransformerBaseline(input_size={}, d_model={}, nhead={}, "
-            "num_encoder_layers={}, dim_feedforward={}, dropout={}, static_size={}, num_classes={})",
+            "num_encoder_layers={}, dim_feedforward={}, dropout={}, num_classes={}, static_size={})",
             input_size,
             d_model,
             nhead,
             num_encoder_layers,
             dim_feedforward,
             dropout,
-            static_size,
             num_classes,
+            static_size,
         )
 
     def _get_pe(self, T: int, device: torch.device) -> torch.Tensor:
@@ -91,46 +89,48 @@ class TransformerBaseline(nn.Module):
 
     def forward(
         self,
-        x: torch.Tensor,
-        lengths: Optional[torch.Tensor] = None,
-        x_static: Optional[torch.Tensor] = None,
+        x_dict: Dict[str, torch.Tensor],
+        extras: Dict[str, Any],
+        modality_roles: Dict[str, List[str]],
     ) -> torch.Tensor:
         """
-        x: (B, T, F_temporal)
-        lengths: optional (B,) int, number of valid steps per sample (for masking).
-        x_static: optional (B, S) static feature vector concatenated after encoder pooling.
+        x_dict: Dict[str, torch.Tensor]
+        extras: Dict[str, Any]
         """
-        B, T, F = x.shape
-        device = x.device
-        x = self.input_proj(x)  # (B, T, d_model)
-        x = x + self._get_pe(T, device).to(x.dtype)
-        x = self.dropout(x)
+        # now we apply model specific concatenation of features. 
+        # for this naive transformer, we concatenate temporal features to one tensor
+        # and static features to another tensor
 
-        # Create key_padding_mask for transformer: True = ignore
-        if lengths is not None:
-            # key_padding_mask: (B, T), True where to ignore
-            key_padding_mask = torch.arange(T, device=device)[None, :] >= lengths[:, None]
-        else:
-            key_padding_mask = None
+        x_temporal = []
+        x_static = []
+        for key, value in x_dict.items():
+            if key in modality_roles["temporal"]:
+                x_temporal.append(value)
+            elif key in modality_roles["static"]:
+                x_static.append(value)
 
-        x = self.transformer(x, src_key_padding_mask=key_padding_mask)  # (B, T, d_model)
+        x_temporal = torch.cat(x_temporal, dim=2) # (B, T, F)
+        x_static = torch.cat(x_static, dim=1) if x_static else None # (B, S)
 
-        # Mean pooling (only over valid steps if lengths given)
-        if lengths is not None and lengths.min() > 0:
-            mask = (torch.arange(T, device=device)[None, :] < lengths[:, None]).to(x.dtype)
-            x = (x * mask.unsqueeze(-1)).sum(dim=1) / (lengths.unsqueeze(-1).to(x.dtype) + 1e-8)
-        else:
-            x = x.mean(dim=1)  # (B, d_model)
+
+
+        B, T, F = x_temporal.shape
+        device = x_temporal.device
+
+        x_temporal = self.input_proj(x_temporal)  # (B, T, d_model)
+        x_temporal = x_temporal + self._get_pe(T, device).to(x_temporal.dtype)
+        x_temporal = self.dropout(x_temporal)
+
+        x_temporal = self.transformer(x_temporal)  # (B, T, d_model)
+
+        # mean pooling
+        x_temporal = x_temporal.mean(dim=1)  # (B, d_model)
 
         # Optionally concatenate static features (B, S) after temporal encoding
         if x_static is not None:
-            if self.static_size > 0 and x_static.size(-1) != self.static_size:
-                raise ValueError(
-                    f"x_static last dim={x_static.size(-1)} does not match static_size={self.static_size}"
-                )
-            x = torch.cat([x, x_static], dim=-1)
+            x_temporal = torch.cat([x_temporal, x_static], dim=-1)
 
-        logits = self.head(x)
+        logits = self.head(x_temporal)
         if self._is_regression:
             return logits.squeeze(-1)  # (B,)
         return logits  # (B, num_classes)
