@@ -29,15 +29,15 @@ def train_naive(cfg: DictConfig) -> None:
     splits = {}
     for s in ["train", "val", "test"]:
         ds = instantiate(cfg.dataset, split=s)
-        ds = apply_preprocessing(ds, cfg)
+        ds = apply_preprocessing(ds, cfg, split=s)
         splits[s] = ds
 
     model = instantiate(cfg.model, num_classes=ds.num_classes)
 
     if cfg.model_type == "matrix":
         logger.debug("Converting train and test sets to matrix format")
-        X_train, y_train, _ = dataset_to_matrix(splits["train"], max_samples=1000)
-        X_test, y_test, _ = dataset_to_matrix(splits["test"], max_samples=1000)
+        X_train, y_train, _ = dataset_to_matrix(splits["train"], max_samples=50000)
+        X_test, y_test, _ = dataset_to_matrix(splits["test"], max_samples=50000)
 
     elif cfg.model_type == "sequence":
         # For GDD or other classic sequence baselines that consume (T, F) arrays

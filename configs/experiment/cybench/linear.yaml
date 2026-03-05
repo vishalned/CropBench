@@ -1,15 +1,9 @@
 # @package _global_
 defaults:
-  - override /dataset: cybench
+  - _base/cybench
   - override /model: yield_trend
-  - override /trainer: naive 
   - _self_
 
-dataset:
-  dataset_name: maize_DE
-
-seed: 42
-task: regression
 preprocessing:
   normalize:
     use_normalize: false

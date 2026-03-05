@@ -52,15 +52,24 @@ class TimeSeriesDataModule(pl.LightningDataModule):
 
     def setup(self, stage: Optional[str] = None) -> None:
 
-        splits: Dict[str, Any] = {}
         for split in ["train", "val", "test"]:
-            ds = instantiate(self.cfg.dataset, split=split)
-            ds = apply_preprocessing(ds, self.cfg)
-            splits[split] = ds
+            # we do this to only compute the splits once (.fit also calls setup, and we call it manually before training)
+            if self.train_ds is not None and split == "train":
+                continue
+            if self.val_ds is not None and split == "val":
+                continue
+            if self.test_ds is not None and split == "test":
+                continue
 
-        self.train_ds = splits["train"]
-        self.val_ds = splits["val"]
-        self.test_ds = splits["test"]
+            ds = instantiate(self.cfg.dataset, split=split)
+            ds = apply_preprocessing(ds, self.cfg, split=split)
+            
+            if split == "train":
+                self.train_ds = ds
+            elif split == "val":
+                self.val_ds = ds
+            elif split == "test":
+                self.test_ds = ds
 
         self.num_classes = getattr(self.train_ds, "num_classes", 1)
         self.sequence_length = getattr(self.train_ds, "sequence_length", 0)
@@ -125,7 +134,7 @@ class FMDataModule(pl.LightningDataModule):
             # Reuse the same preprocessing stack (including normalization)
             # as the naive / sequence baselines so that CropFM sees
             # normalized CYBench features too.
-            ds = apply_preprocessing(ds, self.cfg)
+            ds = apply_preprocessing(ds, self.cfg, split=split)
             splits[split] = ds
 
         self.train_ds = splits["train"]
@@ -306,7 +315,7 @@ class SequenceLightningModule(pl.LightningModule):
 
     def _step(self, batch: Tuple[Any, ...], stage: str) -> torch.Tensor:
         x_dict, y, extras = batch
-
+        
         # x_dict is a dictionary of tensors with time at the last axis. 
         # we need to convert it to a tensor of shape (B, T, F) 
         # we leave static features as is i.e (B, S)
@@ -315,6 +324,7 @@ class SequenceLightningModule(pl.LightningModule):
                 x_dict[key] = value.permute(0, 2, 1)
         
         logits = self.forward(x_dict, extras)
+
 
         if self.task_type == "regression":
             loss = self.loss_fn(logits, y.float())

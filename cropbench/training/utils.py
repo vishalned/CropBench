@@ -4,7 +4,7 @@ from loguru import logger
 from omegaconf import DictConfig
 from torch.utils.data import Dataset
 
-def apply_preprocessing(ds: Dataset, cfg: DictConfig) -> Dataset:
+def apply_preprocessing(ds: Dataset, cfg: DictConfig, split: str = "train") -> Dataset:
     """
     Apply preprocessing to a dataset.
     """
@@ -24,6 +24,8 @@ def apply_preprocessing(ds: Dataset, cfg: DictConfig) -> Dataset:
         # if the stats_path is not set, use the root of the dataset
         if normalize_cfg.get("normalize_stats_path") is None:
             normalize_cfg.normalize_stats_path = Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
+        if split != "train":
+            normalize_cfg.force_recompute = False # we don't want to recompute the stats for val and test splits
         compute_dataset_stats(ds, path=str(normalize_cfg.get("normalize_stats_path")), force_recompute=normalize_cfg.get("force_recompute"))
         
         ds = NormalizedDataset(ds, stats_path=str(normalize_cfg.normalize_stats_path))

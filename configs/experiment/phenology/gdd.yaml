@@ -1,24 +1,11 @@
 # @package _global_
 defaults:
-  - override /dataset: phenology
+  - _base/phenology
   - override /model: gdd
-  - override /trainer: naive 
   - _self_
 
-dataset:
-  crop_name: maize
-  country: de
-
-seed: 42
-task: regression
 preprocessing:
-  spatial:
-    use_spatial_flatten: false
-  temporal:
-    use_temporal_freq: daily
-    use_temporal_strategy: mean
   normalize:
     use_normalize: false
 
-task_type: regression
 model_type: sequence
