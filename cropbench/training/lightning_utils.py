@@ -390,16 +390,16 @@ class FMLightningModule(pl.LightningModule):
         else:
             self.loss_fn = torch.nn.CrossEntropyLoss()
 
-    def forward(self, batch_modalities: Dict[str, Dict[str, torch.Tensor]]) -> torch.Tensor:
-        return self.backbone(batch_modalities)
+    def forward(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]) -> torch.Tensor:
+        return self.backbone(x_dict, extras, self.trainer.datamodule.modality_roles)
 
     def _step(
         self,
         batch: Tuple[Dict[str, Dict[str, torch.Tensor]], torch.Tensor, Any],
         stage: str,
     ) -> torch.Tensor:
-        batch_modalities, y, extras = batch
-        logits = self.forward(batch_modalities)
+        x_dict, y, extras = batch
+        logits = self.forward(x_dict, extras)
 
         # For regression with a single output, squeeze the last dimension.
         if self.task_type == "regression" and logits.dim() == 2 and logits.size(-1) == 1:

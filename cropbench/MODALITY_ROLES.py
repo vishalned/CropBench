@@ -2,6 +2,7 @@ from typing import Dict, List
 
 # Global mapping from dataset class name -> which modalities are temporal/static.
 # Adjust names to match your dataset __getitem__ outputs.
+# the names are correspond to the FEATURE_GROUPINGS variable in each of the dataset class
 MODALITY_ROLES: Dict[str, Dict[str, List[str]]] = {
     "CYBenchYieldDataset": {
         "temporal": ["meteo", "fpar", "ndvi", "soil_moisture"],

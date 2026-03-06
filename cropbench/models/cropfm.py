@@ -620,6 +620,7 @@ class CropFMBackbonePooled(nn.Module):
         return week_indices, is_temporal, modality_indices
 
     def encode(self, batch: Dict[str, Dict[str, Any]]) -> torch.Tensor:
+        raise NotImplementedError("Not implemented")
         data_dict: Dict[str, torch.Tensor] = {}
         valid_mask_dict: Dict[str, Optional[torch.Tensor]] = {}
 
@@ -654,7 +655,7 @@ class CropFMBackbonePooled(nn.Module):
         global_repr = encoded.mean(dim=1)  # (B, D)
         return global_repr
 
-    def forward(self, batch: Dict[str, Dict[str, Any]]) -> torch.Tensor:
+    def forward(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any], modality_roles: Dict[str, List[str]]) -> torch.Tensor:
         """
         Apply encoder and classification head.
 
@@ -662,5 +663,5 @@ class CropFMBackbonePooled(nn.Module):
         returns logits suitable for training.
         """
 
-        features = self.encode(batch)
+        features = self.encode(x_dict, extras, modality_roles)
         return self.head(features)

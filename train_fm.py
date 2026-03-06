@@ -11,7 +11,7 @@ from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
 from cropbench.training.lightning_utils import (
-    FMDataModule,
+    TimeSeriesDataModule,
     FMLightningModule,
 )
 
@@ -26,7 +26,7 @@ def main(cfg: DictConfig) -> None:
     logger.debug("Full config:\n{}", OmegaConf.to_yaml(cfg))
 
     # Data
-    dm = FMDataModule(cfg)
+    dm = TimeSeriesDataModule(cfg)
     dm.setup()
 
     # Model backbone (e.g. CropFMBackbonePooled) from config
