@@ -3,12 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, List
+from loguru import logger
 
 import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
 from omegaconf import DictConfig
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, ConcatDataset
 from torch.optim.lr_scheduler import LinearLR, CosineAnnealingLR, SequentialLR, ConstantLR
 
 from cropbench.training.utils import apply_preprocessing
@@ -28,7 +29,6 @@ import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
 from omegaconf import DictConfig
-from torch.utils.data import DataLoader
 
 class TimeSeriesDataModule(pl.LightningDataModule):
     """
@@ -71,6 +71,7 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             elif split == "test":
                 self.test_ds = ds
 
+        logger.info(f"Train dataset length: {len(self.train_ds)}")
         self.num_classes = getattr(self.train_ds, "num_classes", 1)
         self.sequence_length = getattr(self.train_ds, "sequence_length", 0)
         self.num_features = getattr(self.train_ds, "num_features", 0) # carried over from the dataset
@@ -80,8 +81,11 @@ class TimeSeriesDataModule(pl.LightningDataModule):
         base = self.train_ds
         while hasattr(base, "_dataset"):
             base = base._dataset
-        cls_name = type(base).__name__
-        return MODALITY_ROLES[cls_name]
+            cls_name = type(base).__name__
+            if cls_name in MODALITY_ROLES:
+                return MODALITY_ROLES[cls_name]
+
+        raise ValueError(f"No modality roles found for dataset type: {type(base)}")
 
     def train_dataloader(self) -> DataLoader:
         return DataLoader(
@@ -391,7 +395,7 @@ class FMLightningModule(pl.LightningModule):
             self.loss_fn = torch.nn.CrossEntropyLoss()
 
     def forward(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]) -> torch.Tensor:
-        return self.backbone(x_dict, extras, self.trainer.datamodule.modality_roles)
+        return self.backbone(x_dict, extras)
 
     def _step(
         self,
@@ -427,21 +431,20 @@ class FMLightningModule(pl.LightningModule):
 
         if warmup_epochs == 0:
             # No warmup: everything trainable from the start
-            self.backbone.unfreeze_tokenizer()
-            self.backbone.head.requires_grad_(True)
-            self.backbone.unfreeze_encoder()
+            self.backbone.unfreeze_all()
             return
 
         if self.current_epoch < warmup_epochs:
-            # Stage 1: train head + tokenizer only
-            self.backbone.unfreeze_tokenizer()
-            self.backbone.head.requires_grad_(True)
-            self.backbone.freeze_encoder()
+            # Stage 1: train head + adapters only, keeping encoder and tokenizers frozen
+            self.backbone.freeze_all()
+            self.backbone.unfreeze_head()
+            self.backbone.unfreeze_adapters()
         else:
-            # Stage 2: fine-tune everything
-            self.backbone.unfreeze_tokenizer()
-            self.backbone.head.requires_grad_(True)
-            self.backbone.unfreeze_encoder()
+            # self.backbone.freeze_all()
+            # self.backbone.unfreeze_encoder()
+            # self.backbone.unfreeze_adapters()
+            # self.backbone.unfreeze_head()
+            self.backbone.unfreeze_all()
 
         # --- epoch-based LR schedule ---
         if self.trainer is not None:

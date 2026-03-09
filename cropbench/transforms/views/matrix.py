@@ -72,13 +72,7 @@ def dataset_to_matrix(
     n_total = len(dataset)
     n = n_total if max_samples is None else min(n_total, max_samples)
 
-    for i in tqdm(
-        range(n),
-        total=n,
-        desc="Building matrix view",
-        position=0,
-        leave=True,
-    ):
+    for i in range(n):
         x, y, extras = dataset[i]
         row = _flatten_sample(x)
         rows.append(row.astype(np.float32))

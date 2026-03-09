@@ -12,6 +12,7 @@ from loguru import logger
 import numpy as np
 import torch
 import json
+from pytorch_lightning import seed_everything
 from hydra.utils import instantiate
 from omegaconf import DictConfig
 from cropbench.transforms import dataset_to_matrix
@@ -25,7 +26,7 @@ def train_naive(cfg: DictConfig) -> None:
     """
     Train a naive baseline model.
     """
-    
+    seed_everything(cfg.seed)
     splits = {}
     for s in ["train", "val", "test"]:
         ds = instantiate(cfg.dataset, split=s)

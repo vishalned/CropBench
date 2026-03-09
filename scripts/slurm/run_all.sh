@@ -1,10 +1,10 @@
 #!/bin/bash
 
-#SBATCH --job-name=run_all
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_all_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_all_%j.out
+#SBATCH --job-name=run_cropfm_baselines
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
 #SBATCH --ntasks=1
-#SBATCH --mem=200G
+#SBATCH --mem=64G
 #SBATCH --partition=rome
 #SBATCH --cpus-per-task=4
 #SBATCH --time=2-00:00:00
@@ -16,26 +16,29 @@ source ~/.bashrc
 conda activate cropbench
 ####### NAIVE BASELINES #######
 EXPERIMENTS=(
-    "cybench/linear"
-    "cybench/rf"
-    "cybench/xgboost"
-    "phenology/gdd"
-    "phenology/rf"
-    "phenology/xgboost"
-    "yieldmapping/rf"
-    "breizhcrop/rf"
-    "africa/southsudan_rf"
-    "africa/ghana_rf"
-    "cybench/lstm"
-    "cybench/transformer"
-    "phenology/lstm"
-    "phenology/transformer"
-    "yieldmapping/lstm"
-    "yieldmapping/transformer"
+    # "cybench/linear"
+    # "cybench/rf"
+    # "cybench/xgboost"
+    # "phenology/gdd"
+    # "phenology/rf"
+    # "phenology/xgboost"
+    # "yieldmapping/rf"
+    # "breizhcrop/rf"
+    # "africa/southsudan_rf"
+    # "africa/ghana_rf"
+    # "cybench/lstm"
+    # "cybench/transformer"
+    # "phenology/lstm"
+    # "phenology/transformer"
+    # "yieldmapping/lstm"
+    # "yieldmapping/transformer"
+    "cybench/cropfm"
+    "breizhcrop/cropfm"
+    "phenology/cropfm"
 )
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
-echo "Running naive baselines: $experiment_list"
+echo "Running foundation-model baselines: $experiment_list"
 python train.py -m +experiment="$experiment_list"
 
 

@@ -21,31 +21,37 @@ pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain
 # pretrained_ckpt_path: null
 
 # Modality configuration: group CYBench feature names into logical modalities.
-modalities_config:
-  modality_list:
-    meteo_soilmoisture:
-      variables:
-        - tmin
-        - tmax
-        - tavg
-        - prec
-        - cwb
-        - rad
-        - ssm
-    vegetation:
-      variables:
-        - fpar
-        - ndvi
-    static:
-      variables:
-        - awc
-        - bulk_density
-        - latitude
-        - longitude
+# the first part of each dictionary is the modality name used in the finetuning data
 
-# Explicitly declare which modalities are temporal vs static for metadata.
-temporal_modalities:
-  - meteo_soilmoisture
-  - vegetation
-static_modalities:
-  - static
+# example of modalities_config
+# modalities_config:
+#   modality_dims:
+#     meteo: 6  # 6 vars in finetuning data
+#     soil: 2   # 2 vars in finetuning data
+#     fpar: 1  # just fpar
+#     ndvi: 1   # new modality
+#     soil_moisture: 1   # new modality
+
+#   # 2. MAP TO PRETRAINED MODALITIES
+#   modality_mapping:
+#     meteo: agera5
+#     soil: soil
+#     fpar: fapar
+#     ndvi: sentinel2 # Treat NDVI as a specialized S2 input
+
+#   temporal_modalities:
+#     - meteo
+#     - fpar
+#     - ndvi
+#     - soil_moisture
+
+
+# cropfm was trained with 
+# sentinel2: 12 bands
+# sentinel1: 2 bands
+# agera5: 8 bands
+# fapar: 2 bands (fapar and lai)
+# soil: 12 bands (4 soil variables at 3 levels)
+# elevation: 2 bands (elevation and slope)
+# encoded_coordinates: 4 bands (encoded sin and cos of latitude and longitude)
+

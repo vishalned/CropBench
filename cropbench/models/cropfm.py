@@ -23,12 +23,15 @@ Usage:
 import math
 from typing import Dict, List, Tuple, Optional, Any, Union
 from collections.abc import Mapping
+from loguru import logger
 
 import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
 
+import re
+from collections import defaultdict
 
 # ---------------------------------------------------------------------------
 # Positional and week encodings
@@ -134,7 +137,6 @@ class ModalityTokenizer(nn.Module):
                     mask_token_expanded,
                     modality_tokens,
                 )
-
             tokens.append(modality_tokens)
 
         return torch.cat(tokens, dim=1)
@@ -344,57 +346,84 @@ class Encoder(nn.Module):
             x = block(x)
         return self.norm(x)
 
+class TokenizerAdapter(nn.Module):
+    """
+    Residual Adapter for tokenizers. 
+    Projects new input dimension to pretrained dimension and adds a learnable delta.
+    """
+    def __init__(self, in_features: int, pretrained_features: int, embedding_dim: int):
+        super().__init__()
+        # 1. The Bridge: Maps your new variables (e.g. 7) to pretrained ones (e.g. 8)
+        self.bridge = nn.Linear(in_features, pretrained_features)
+        
+        # 2. The Residual Adapter: Learns the "tiny change" in the data distribution
+        self.adapter = nn.Sequential(
+            nn.Linear(in_features, 32),
+            nn.GELU(),
+            nn.Linear(32, embedding_dim)
+        )
+        
+        # Initialize adapter to ZERO so we start with 100% pretrained behavior
+        nn.init.zeros_(self.adapter[-1].weight)
+        nn.init.zeros_(self.adapter[-1].bias)
+
+    def forward(self, x: torch.Tensor, pretrained_tokenizer_layer: nn.Module) -> torch.Tensor:
+        # base_token uses pretrained frozen weights via the bridge
+        base_token = pretrained_tokenizer_layer(self.bridge(x))
+        # adapter_token adds the fine-tuning specific adjustment
+        return base_token + self.adapter(x)
 
 class CropFMBackbonePooled(nn.Module):
-    DEFAULT_TEMPORAL_MODALITIES = ['agera5', 'sentinel1', 'sentinel2', 'fapar']
-    DEFAULT_STATIC_MODALITIES = [
-        'soil',
-        'elevation',
-        'encoded_coordinates',
-    ]
-
+    """
+    Innovative CropFM Backbone with Tokenizer Adapters and Metadata Handling.
+    """
     def __init__(
         self,
-        input_size: int,
-        static_size: int,
         num_classes: int,
         modalities_config: Dict[str, Any],
-        embedding_dim: int = 128,
-        encoder_depth: int = 6,
+        embedding_dim: int = 256,
+        encoder_depth: int = 4,
         encoder_num_heads: int = 8,
         mlp_ratio: float = 4.0,
-        max_sequence_length: int = 1000,
+        max_sequence_length: int = 512,
         use_pos_embedding: bool = True,
-        temporal_modalities: Optional[List[str]] = None,
-        static_modalities: Optional[List[str]] = None,
+        # Maps {finetune_name: pretrain_name}
         **kwargs: Any,
     ):
         super().__init__()
+        
+        # 1. Parse Modality Config
+        self.modalities_config = modalities_config
+        self.modality_dims = self.modalities_config['modality_dims']
 
-        if "modality_list" in modalities_config:
-            mod_cfg = modalities_config["modality_list"]
-        else:
-            mod_cfg = modalities_config
+        self.modality_mapping = self.modalities_config['modality_mapping'] or {}
+        self.temporal_modalities = self.modalities_config['temporal_modalities'] or ['agera5', 'sentinel1', 'sentinel2', 'fapar']
+        
+        # 2. Setup Tokenizer & Adapters
+        # We define the tokenizers using PRETRAINED dimensions
+        pretrained_dims = {
+            'sentinel2': 12, 'sentinel1': 2, 'agera5': 8, 
+            'fapar': 2, 'soil': 12, 'elevation': 2, 'encoded_coordinates': 4
+        }
+        
+        self.tokenizers = nn.ModuleDict()
+        self.adapters = nn.ModuleDict()
+        
+        for finetune_name, in_dim in self.modality_dims.items():
+            # Find which pretrained modality this maps to
+            pretrain_name = self.modality_mapping.get(finetune_name, finetune_name)
+            target_dim = pretrained_dims.get(pretrain_name, in_dim)
+            
+            # The base tokenizer layer (will load weights from checkpoint)
+            self.tokenizers[pretrain_name] = nn.Linear(target_dim, embedding_dim)
+            
+            # If dimensions mismatch, create an adapter
+            if in_dim != target_dim:
+                self.adapters[finetune_name] = TokenizerAdapter(in_dim, target_dim, embedding_dim)
+                # print(f"-> Created Adapter for {finetune_name} ({in_dim} -> {target_dim})")
 
-        modality_dims: Dict[str, int] = {}
-        for mod_name, cfg in mod_cfg.items():
-            if isinstance(cfg, Mapping) and "variables" in cfg:
-                modality_dims[mod_name] = len(cfg["variables"])
-            elif isinstance(cfg, int):
-                modality_dims[mod_name] = cfg
-            else:
-                raise ValueError(f"Unsupported modality config for {mod_name}: {cfg}")
-
-        all_modalities = list(modality_dims.keys())
-        self.modality_to_idx = {m: i for i, m in enumerate(all_modalities)}
-
-        self.temporal_modalities = temporal_modalities or self.DEFAULT_TEMPORAL_MODALITIES
-        self.static_modalities = static_modalities or self.DEFAULT_STATIC_MODALITIES
-
-        self.tokenizer = ModalityTokenizer(
-            modality_dims=modality_dims,
-            embedding_dim=embedding_dim,
-        )
+        # 3. Encoder & Head
+        self.modality_to_idx = {m: i for i, m in enumerate(pretrained_dims.keys())}
         self.encoder = Encoder(
             embedding_dim=embedding_dim,
             depth=encoder_depth,
@@ -402,23 +431,14 @@ class CropFMBackbonePooled(nn.Module):
             mlp_ratio=mlp_ratio,
             max_sequence_length=max_sequence_length,
             use_pos_embedding=use_pos_embedding,
-            num_modalities=len(all_modalities),
+            num_modalities=len(pretrained_dims),
         )
-
-        self._initialize_weights()
         self.head = nn.Linear(embedding_dim, num_classes)
+        self._initialize_weights()
 
-    def _initialize_weights(self) -> None:
-        def _init(m: nn.Module) -> None:
-            if isinstance(m, nn.Linear):
-                nn.init.xavier_uniform_(m.weight)
-                if m.bias is not None:
-                    nn.init.constant_(m.bias, 0.0)
-            elif isinstance(m, nn.LayerNorm):
-                nn.init.constant_(m.bias, 0.0)
-                nn.init.constant_(m.weight, 1.0)
-
-        self.apply(_init)
+    def _initialize_weights(self):
+            # Standard xavier init for new layers (adapters/head)
+            self.apply(lambda m: nn.init.xavier_uniform_(m.weight) if isinstance(m, nn.Linear) else None)
 
     def reinit_tokenizer(self) -> None:
         """
@@ -440,115 +460,218 @@ class CropFMBackbonePooled(nn.Module):
         for p in self.tokenizer.non_valid_mask_tokens.values():
             nn.init.normal_(p, mean=0.0, std=0.02)
 
-    def debug_model_keys(self, ckpt_path: str):
-        # 1. Get Model Keys
-        model_keys = set(self.state_dict().keys())
-        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-        raw_state = ckpt.get("state_dict", ckpt)
-        ckpt_keys = set(raw_state.keys())
-        common = model_keys.intersection(ckpt_keys)
-        only_in_model = model_keys - ckpt_keys
-        only_in_ckpt = ckpt_keys - model_keys
-        print(f"\n--- Key Comparison for {ckpt_path} ---")
-        print(f"\nCommon Keys ({len(common)}):")
-        for k in sorted(list(common))[:10]: # Showing first 10 for brevity
-            print(f"  - {k}")
-        if len(common) > 10: print(f"  ... (+{len(common)-10} more)")
+    def debug_backbone(self, ckpt_path: str | None = None) -> None:
+        """
+        Print a high-level debug summary of:
+        - modalities, mappings, adapters
+        - tokenizers
+        - parameter counts
+        - (optionally) which parts were initialized from a checkpoint
 
-        print(f"\nOnly in Your Local Model ({len(only_in_model)}):")
-        for k in sorted(list(only_in_model)):
-            print(f"  - {k}")
+        Assumes checkpoint keys are similar to original CropFM (may contain 'model.' / 'tokenizer.' prefixes).
+        """
 
-        print(f"\nOnly in Checkpoint (Ignored) ({len(only_in_ckpt)}):")
-        for k in sorted(list(only_in_ckpt)):
-            print(f"  - {k}")
-        print(f"\n----------------------------")
+        logger.debug("========== CropFMBackbonePooled Debug ==========")
+
+        # 1) Modalities + mapping + adapters
+        logger.debug("[Modalities]")
+        for name, dim in self.modality_dims.items():
+            pretrain = self.modality_mapping.get(name, 'None')
+            has_adapter = name in self.adapters
+            logger.debug(f"  - {name:12s} -> pretrain='{pretrain:12s}', dim={dim}, adapter={has_adapter}")
+
+        # 2) Adapters
+        if self.adapters:
+            logger.debug("[Adapters]")
+            for finetune_name, adapter in self.adapters.items():
+                bridge = adapter.bridge
+                logger.debug(
+                    f"  - {finetune_name:12s}: "
+                    f"bridge in_features={bridge.in_features}, "
+                    f"pretrained_features={bridge.out_features}"
+                )
+        else:
+            logger.debug("[Adapters] none")
+
+        # 3) Tokenizers
+        logger.debug("[Tokenizers]")
+        for name, tok in self.tokenizers.items():
+            w = tok.weight
+            logger.debug(f"  - {name:12s}: Linear(in={w.shape[1]}, out={w.shape[0]})")
+
+        # 4) Parameter counts
+        def count_params(mod):
+            return sum(p.numel() for p in mod.parameters())
+
+        logger.debug("[Parameter counts]")
+        logger.debug(f"  - encoder : {count_params(self.encoder):,}")
+        logger.debug(f"  - head    : {count_params(self.head):,}")
+        if self.adapters:
+            logger.debug(f"  - adapters: {count_params(self.adapters):,}")
+        logger.debug(f"  - total   : {count_params(self):,}")
+
+        # 5) Optional checkpoint-level summary
+        if ckpt_path is not None:
+            logger.debug(f"[Checkpoint comparison] {ckpt_path}")
+            ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+            raw_state = ckpt.get("state_dict", ckpt)
+
+            # Clean prefixes to line up with your model.load_from_cropfm_checkpoint
+            cleaned = {}
+            for k, v in raw_state.items():
+                k_clean = k
+                k_clean = k_clean.replace("model.", "")
+                k_clean = k_clean.replace("tokenizer.", "")
+                # optionally strip other known prefixes, e.g. "backbone."
+                k_clean = k_clean.replace("backbone.", "")
+                cleaned[k_clean] = v
+
+            model_state = self.state_dict()
+
+            # Helper: ignore biases if you don't use/store them for the encoder
+            def is_encoder_bias(key: str) -> bool:
+                return key.startswith("encoder.") and key.endswith(".bias")
+
+            # Aggregate stats per top-level component
+            stats = {
+                "encoder": {"from_ckpt": 0, "total": 0},
+                "head": {"from_ckpt": 0, "total": 0},
+                "tokenizers": defaultdict(lambda: {"from_ckpt": 0, "total": 0}),
+                "adapters": defaultdict(lambda: {"from_ckpt": 0, "total": 0}),
+                "other": {"from_ckpt": 0, "total": 0},
+            }
+
+            for k, tensor in model_state.items():
+                # classify key
+                if k.startswith("encoder."):
+                    group = "encoder"
+                    if is_encoder_bias(k):
+                        # if you truly never store encoder biases, skip counting them entirely
+                        continue
+                elif k.startswith("head."):
+                    group = "head"
+                elif k.startswith("tokenizers."):
+                    # tokenizers.<name>.weight / bias
+                    # extract tokenizer name between "tokenizers." and next "."
+                    m = re.match(r"tokenizers\.([^\.]+)\.", k)
+                    tok_name = m.group(1) if m else "<unknown>"
+                    d = stats["tokenizers"][tok_name]
+                    d["total"] += tensor.numel()
+                    if k in cleaned and cleaned[k].shape == tensor.shape:
+                        d["from_ckpt"] += tensor.numel()
+                    # continue to next key
+                    continue
+                elif k.startswith("adapters."):
+                    m = re.match(r"adapters\.([^\.]+)\.", k)
+                    ad_name = m.group(1) if m else "<unknown>"
+                    d = stats["adapters"][ad_name]
+                    d["total"] += tensor.numel()
+                    if k in cleaned and cleaned[k].shape == tensor.shape:
+                        d["from_ckpt"] += tensor.numel()
+                    continue
+                else:
+                    group = "other"
+
+                # aggregate for simple groups
+                stats[group]["total"] += tensor.numel()
+                if k in cleaned and cleaned[k].shape == tensor.shape:
+                    stats[group]["from_ckpt"] += tensor.numel()
+
+            # Print summary
+
+            # Encoder
+            enc = stats["encoder"]
+            enc_pct = 100.0 * enc["from_ckpt"] / enc["total"] if enc["total"] > 0 else 0.0
+            logger.debug(f"  Encoder: {enc['from_ckpt']:,}/{enc['total']:,} params from ckpt ({enc_pct:.1f}%)")
+
+            # Head
+            hd = stats["head"]
+            hd_pct = 100.0 * hd["from_ckpt"] / hd["total"] if hd["total"] > 0 else 0.0
+            logger.debug(f"  Head   : {hd['from_ckpt']:,}/{hd['total']:,} params from ckpt ({hd_pct:.1f}%)")
+
+            # Tokenizers: per pretrain modality
+            logger.debug("Tokenizers:")
+            if stats["tokenizers"]:
+                for name, d in stats["tokenizers"].items():
+                    pct = 100.0 * d["from_ckpt"] / d["total"] if d["total"] > 0 else 0.0
+                    used = d["from_ckpt"] > 0
+                    logger.debug(
+                        f"    - {name:12s}: {d['from_ckpt']:,}/{d['total']:,} "
+                        f"params from ckpt ({pct:.1f}%), used={used}"
+                    )
+            else:
+                logger.debug("    (none)")
+
+            # Adapters: usually new, but we still report
+            logger.debug("Adapters:")
+            if stats["adapters"]:
+                for name, d in stats["adapters"].items():
+                    pct = 100.0 * d["from_ckpt"] / d["total"] if d["total"] > 0 else 0.0
+                    used = d["from_ckpt"] > 0
+                    logger.debug(
+                        f"    - {name:12s}: {d['from_ckpt']:,}/{d['total']:,} "
+                        f"params from ckpt ({pct:.1f}%), used={used}"
+                    )
+            else:
+                logger.debug("    (none)")
+
+            # Optional: quickly show tokenizer names that exist in ckpt but not in this model
+            ckpt_tokenizers = {
+                k.split(".")[1]
+                for k in cleaned.keys()
+                if k.startswith("tokenizer.tokenizers.") or k.startswith("tokenizers.")
+            }
+            model_tokenizers = set(self.tokenizers.keys())
+            unused_tok = sorted(ckpt_tokenizers - model_tokenizers)
+            if unused_tok:
+                logger.debug("Tokenizers present in ckpt but unused in this model:")
+                for name in unused_tok:
+                    logger.debug(f"    - {name}")
+
+        logger.debug("=================================================\n")
 
     @torch.no_grad()
-    def load_from_cropfm_checkpoint(
-        self,
-        ckpt_path: str,
-        map_location: Union[str, torch.device] = "cpu",
-    ) -> None:
-        """
-        Smart-loads CropFM weights. If shapes mismatch (e.g., new modalities), 
-        it keeps the current model's initialized weights for those specific layers.
-        """
-        ckpt = torch.load(ckpt_path, map_location=map_location, weights_only=False)
-        # Handle both raw state_dicts and Lightning/HF checkpoints
+    def load_from_cropfm_checkpoint(self, ckpt_path: str):
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         raw_state = ckpt.get("state_dict", ckpt)
-
-
         model_state = self.state_dict()
-        payload = {}
         
-        stats = {
-            "matched": [],
-            "shape_mismatch": [],
-            "not_in_model": [],
-            "missing_in_ckpt": []
-        }
-
+        # Remap keys (e.g., model.tokenizer.tokenizers.agera5 -> tokenizers.agera5)
+        new_state = {}
         for k, v in raw_state.items():
-            # Remove 'model.' prefix if present in checkpoint but not in self
-            target_key = k.replace("model.", "") if k.startswith("model.") else k
-            
-            if target_key not in model_state:
-                stats["not_in_model"].append(target_key)
-                continue
-                
-            if v.shape == model_state[target_key].shape:
-                payload[target_key] = v
-                stats["matched"].append(target_key)
-            else:
-                stats["shape_mismatch"].append((target_key, list(v.shape), list(model_state[target_key].shape)))
-
-        # Identify what we didn't find in the checkpoint at all
-        for k in model_state.keys():
-            if k not in payload:
-                stats["missing_in_ckpt"].append(k)
-
-        # Perform the load
-        self.load_state_dict(payload, strict=False)
-
-        # --- Insightful Logging ---
-        print(f"--- [CropFM Load Report] ---")
-        print(f"---- Successfully matched: {len(stats['matched'])} tensors.")
+            k = k.replace("model.", "").replace("tokenizer.", "")
+            if k in model_state and v.shape == model_state[k].shape:
+                new_state[k] = v
         
-        if stats["shape_mismatch"]:
-            print(f"---- Shape Mismatches (Kept current initialization): {len(stats['shape_mismatch'])}")
-            for name, ckpt_s, mod_s in stats["shape_mismatch"][:3]: # Show first 3
-                print(f"   - {name}: {ckpt_s} -> {mod_s}")
-                
-        if stats["missing_in_ckpt"]:
-            # Filter for 'important' missing keys like encoder/tokenizer
-            important_missing = [k for k in stats["missing_in_ckpt"] if "encoder" in k or "tokenizer" in k]
-            print(f"---- Missing from Checkpoint: {len(important_missing)}")
-
-        print(f"----------------------------")
+        self.load_state_dict(new_state, strict=False)
+        logger.debug(f"Loaded {len(new_state)} out of {len(raw_state)} tensors from {ckpt_path}")
 
     # freezing / unfreezing
 
     def freeze_all(self) -> None:
         """Freeze tokenizer + encoder (useful for head-only warmup)."""
-        for p in self.tokenizer.parameters():
+        for p in self.tokenizers.parameters():
             p.requires_grad = False
         for p in self.encoder.parameters():
+            p.requires_grad = False
+        for p in self.adapters.parameters():
             p.requires_grad = False
 
     def unfreeze_all(self) -> None:
         """Unfreeze tokenizer + encoder."""
-        for p in self.tokenizer.parameters():
+        for p in self.tokenizers.parameters():
             p.requires_grad = True
         for p in self.encoder.parameters():
             p.requires_grad = True
+        for p in self.adapters.parameters():
+            p.requires_grad = True
 
     def freeze_tokenizer(self) -> None:
-        for p in self.tokenizer.parameters():
+        for p in self.tokenizers.parameters():
             p.requires_grad = False
 
     def unfreeze_tokenizer(self) -> None:
-        for p in self.tokenizer.parameters():
+        for p in self.tokenizers.parameters():
             p.requires_grad = True
 
     def freeze_encoder(self) -> None:
@@ -559,109 +682,83 @@ class CropFMBackbonePooled(nn.Module):
         for p in self.encoder.parameters():
             p.requires_grad = True
 
-    def freeze_encoder_except_last_k(self, k: int) -> None:
-        """
-        Freeze encoder blocks except the last k blocks.
+    def freeze_adapters(self) -> None:
+        for p in self.adapters.parameters():
+            p.requires_grad = False
 
-        Example: k=2 → last 2 blocks trainable, earlier ones frozen.
-        """
-        blocks = self.encoder.blocks
-        # Freeze all blocks
-        for block in blocks:
-            for p in block.parameters():
-                p.requires_grad = False
-        # Unfreeze last k
-        if k > 0:
-            for block in blocks[-k:]:
-                for p in block.parameters():
-                    p.requires_grad = True
+    def unfreeze_adapters(self) -> None:
+        for p in self.adapters.parameters():
+            p.requires_grad = True
 
-    def _build_sequence_metadata(
-        self,
-        data_dict: Dict[str, torch.Tensor],
-        batch_dict: Dict[str, Dict[str, Any]],
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        B = next(iter(data_dict.values())).shape[0]
-        lengths: List[int] = [t.shape[1] for t in data_dict.values()]
-        N_total = sum(lengths)
-        device = next(iter(data_dict.values())).device
+    def freeze_head(self) -> None:
+        for p in self.head.parameters():
+            p.requires_grad = False
 
-        week_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
-        is_temporal = torch.zeros(B, N_total, dtype=torch.bool, device=device)
-        modality_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
+    def unfreeze_head(self) -> None:
+        for p in self.head.parameters():
+            p.requires_grad = True
 
-        start = 0
-        for modality, modality_data in data_dict.items():
-            T = modality_data.shape[1]
-            end = start + T
+    def _build_sequence_metadata(self, data_dict, extras):
+            B = next(iter(data_dict.values())).shape[0]
+            N_total = sum([t.shape[1] for t in data_dict.values()])
+            device = next(iter(data_dict.values())).device
 
-            mod_idx = self.modality_to_idx.get(modality, 0)
-            modality_indices[:, start:end] = mod_idx
+            week_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
+            is_temporal = torch.zeros(B, N_total, dtype=torch.bool, device=device)
+            modality_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
 
-            temporal = modality in self.temporal_modalities
-            if temporal:
-                is_temporal[:, start:end] = True
-                week_info = batch_dict.get(modality, {}).get("week_indices", None)
-                if week_info is not None:
-                    if isinstance(week_info, torch.Tensor):
-                        w = week_info
-                    else:
-                        w = torch.as_tensor(week_info, device=device)
-                    if w.dim() == 1:
-                        w = w.unsqueeze(0).expand(B, -1)
-                    elif w.shape[0] != B:
-                        w = w[:B]
-                    week_indices[:, start:end] = w.to(device)
+            start = 0
+            for mod_name, mod_data in data_dict.items():
+                T = mod_data.shape[1]
+                end = start + T
+                
+                pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+                modality_indices[:, start:end] = self.modality_to_idx.get(pretrain_name, 0)
+                
+                if mod_name in self.temporal_modalities:
+                    is_temporal[:, start:end] = True
+                    date_info = extras.get("date")
+                    if date_info is not None:
+                        dates = date_info if isinstance(date_info, torch.Tensor) else torch.as_tensor(date_info, device=device)
+                        # YYYYMMDD -> Week Approx
+                        month = (dates % 10000) // 100
+                        day = dates % 100
+                        day_of_year = (month - 1) * 30.5 + day
+                        weeks = torch.clamp((day_of_year // 7).long(), 0, 51)
+                        week_indices[:, start:end] = weeks if weeks.dim() > 1 else weeks.unsqueeze(0).expand(B, -1)
+                
+                start = end
+            return week_indices, is_temporal, modality_indices
+
+    def _permute_data(self, x_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        for mod_name, data in x_dict.items():
+            if data.dim() == 3:
+                x_dict[mod_name] = data.permute(0, 2, 1)
+            elif data.dim() == 2:
+                x_dict[mod_name] = data.unsqueeze(1)
             else:
-                is_temporal[:, start:end] = False
+                raise ValueError(f"Data must be of shape (B, F, T) or (B, F), got {data.shape}")
+        return x_dict
 
-            start = end
+    def encode(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]) -> torch.Tensor:
+            tokens_list = []
+            x_dict = self._permute_data(x_dict) # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively
+            for mod_name, data in x_dict.items():
+                data = torch.nan_to_num(data, nan=0.0)
+                pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+                
+                # Use adapter if mismatch exists, otherwise use base tokenizer
+                if mod_name in self.adapters:
+                    mod_tokens = self.adapters[mod_name](data, self.tokenizers[pretrain_name])
+                else:
+                    mod_tokens = self.tokenizers[pretrain_name](data)
+                tokens_list.append(mod_tokens)
 
-        return week_indices, is_temporal, modality_indices
-
-    def encode(self, batch: Dict[str, Dict[str, Any]]) -> torch.Tensor:
-        raise NotImplementedError("Not implemented")
-        data_dict: Dict[str, torch.Tensor] = {}
-        valid_mask_dict: Dict[str, Optional[torch.Tensor]] = {}
-
-        for modality, m_dict in batch.items():
-            data = m_dict["data"]
-            if data.dim() == 2:
-                data = data.unsqueeze(1)
-
-            data = torch.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0)
-            data_dict[modality] = data
-
-            valid_mask = m_dict.get("valid_mask", None)
-            if valid_mask is not None and valid_mask.dim() == 1:
-                valid_mask = valid_mask.unsqueeze(0).expand(data.shape[0], -1)
-            valid_mask_dict[modality] = valid_mask
-
-        tokens = self.tokenizer(data_dict, valid_mask_dict)  # (B, N, D)
-
-        week_indices, is_temporal, modality_indices = self._build_sequence_metadata(
-            data_dict=data_dict,
-            batch_dict=batch,
-        )
-
-        encoded = self.encoder(
-            tokens,
-            week_indices=week_indices,
-            is_temporal=is_temporal,
-            modality_indices=modality_indices,
-        )  # (B, N, D)
-
-        # Mean pooling over all tokens; if you prefer temporal-only, you can mask here
-        global_repr = encoded.mean(dim=1)  # (B, D)
-        return global_repr
-
-    def forward(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any], modality_roles: Dict[str, List[str]]) -> torch.Tensor:
-        """
-        Apply encoder and classification head.
-
-        This keeps `encode` available for feature extraction while `forward`
-        returns logits suitable for training.
-        """
-
-        features = self.encode(x_dict, extras, modality_roles)
-        return self.head(features)
+            tokens = torch.cat(tokens_list, dim=1)
+            week_idx, is_temp, mod_idx = self._build_sequence_metadata(x_dict, extras)
+            
+            encoded = self.encoder(tokens, week_indices=week_idx, is_temporal=is_temp, modality_indices=mod_idx)
+            return encoded.mean(dim=1)
+    
+    def forward(self, x_dict, extras):
+            return self.head(self.encode(x_dict, extras))

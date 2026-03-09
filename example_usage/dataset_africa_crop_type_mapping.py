@@ -23,7 +23,7 @@ def main():
 
     val_dataset = AfricaCropTypeMappingDataset(
         root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
-        country='southsudan',  # or 'southsudan'
+        country='ghana',  # or 'southsudan'
         split='val',
         modalities=['sentinel2'],
         resize_planet=False,
@@ -33,7 +33,7 @@ def main():
 
     test_dataset = AfricaCropTypeMappingDataset(
         root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
-        country='southsudan',  # or 'southsudan'
+        country='ghana',  # or 'southsudan'
         split='test',
         modalities=['sentinel2'],
         resize_planet=False,
@@ -53,11 +53,12 @@ def main():
     for key, value in x.items():
         print(f"  {key}: {value.shape}")
     print(f"y: {y.shape}")
+    print(f"y values: {y.unique()}")
     print(f"extras: {extras.keys()}")
     print(f"feature names: {extras.get('feature_names')}")
     print(f"feature groupings: {extras.get('feature_groupings')}")
 
-    # exit()
+    exit()
 
     print("--------------------------------")
     print("Flattening dataset...")

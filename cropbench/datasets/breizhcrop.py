@@ -221,13 +221,7 @@ class BreizhCropDataset(BaseCropDataset):
     def num_classes(self) -> int:
         """Return the number of classes in the dataset."""
         if self._num_classes is None:
-            # Get a sample to determine number of classes
-            unique_labels = set()
-            sample_size = min(1000, len(self._dataset))
-            for i in range(sample_size):
-                _, y, _ = self._dataset[i]
-                unique_labels.add(y.item())
-            self._num_classes = len(unique_labels)
+            self._num_classes = len(self.CLASS_NAMES)
         return self._num_classes
     
     @property

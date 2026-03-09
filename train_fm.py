@@ -18,6 +18,7 @@ from cropbench.training.lightning_utils import (
 
 @hydra.main(config_path="configs", config_name="config")
 def main(cfg: DictConfig) -> None:
+    pl.seed_everything(cfg.seed)
     # remove any existing log handlers
     logger.remove()
     logger.add(stdout, level=str(cfg.log_level))
@@ -25,31 +26,17 @@ def main(cfg: DictConfig) -> None:
     logger.debug("Starting foundation-model training entrypoint.")
     logger.debug("Full config:\n{}", OmegaConf.to_yaml(cfg))
 
-    # Data
+    # # Data
     dm = TimeSeriesDataModule(cfg)
     dm.setup()
 
-    # Model backbone (e.g. CropFMBackbonePooled) from config
+    # # Model backbone (e.g. CropFMBackbonePooled) from config
     backbone = instantiate(cfg.model, num_classes=dm.num_classes)
 
-    # Optional: load pretrained FM weights (e.g. CropFM checkpoint)
-    pretrained_ckpt_path = getattr(cfg.model, "pretrained_ckpt_path", None)
-    if pretrained_ckpt_path:
-        if hasattr(backbone, "load_from_cropfm_checkpoint"):
-            logger.info(f"Loading pretrained CropFM weights from: {pretrained_ckpt_path}")
-            backbone.load_from_cropfm_checkpoint(pretrained_ckpt_path)
-        else:
-            raise ValueError(
-                "cfg.model.pretrained_ckpt_path is set, but the instantiated "
-                "model does not define 'load_from_cropfm_checkpoint'."
-            )
+    if cfg.model.pretrained_ckpt_path:
+        backbone.load_from_cropfm_checkpoint(cfg.model.pretrained_ckpt_path)
 
-    # backbone.debug_model_keys(pretrained_ckpt_path)
-
-    # backbone.freeze_all()
-    # backbone.unfreeze_tokenizer()
-    # backbone.reinit_tokenizer() # reinit the tokenizer for the new set of modalities
-
+    backbone.debug_backbone(cfg.model.pretrained_ckpt_path) # debug the backbone ckpt loading. print shows up if logger is set to debug.
 
     # Lightning module wrapper
     task_type = str(cfg.task_type).lower()

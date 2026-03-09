@@ -37,6 +37,8 @@ def train_nn(cfg: DictConfig) -> None:
     """
     Train a neural network model.
     """
+
+    pl.seed_everything(cfg.seed)
     # Data
     dm = TimeSeriesDataModule(cfg)
     dm.setup()

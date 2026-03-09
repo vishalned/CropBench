@@ -2,12 +2,11 @@ import hydra
 from omegaconf import DictConfig, OmegaConf
 from loguru import logger
 from sys import stdout
-# from cropbench.training.trainer_fm import train_fm
-from cropbench.training import train_naive, train_nn
+from cropbench.training import train_naive, train_nn, train_fm
 
 model_mapping = {
     "naive": train_naive,
-    # "lightning_fm": train_fm,
+    "lightning_fm": train_fm,
     "lightning_nn": train_nn,
 }
 

@@ -1,21 +1,17 @@
 # @package _global_
 defaults:
-  - override /dataset: breizhcrop
+  - _base/breizhcrop
   - override /model: cropfm
   - override /trainer: lightning_fm
   - _self_
 
-seed: 42
-task: classification
-preprocessing:
-  spatial:
-    use_spatial_flatten: false
-  temporal:
-    use_temporal_freq: weekly
-    use_temporal_strategy: mean
-  normalize:
-    use_normalize: true
-    normalize_stats_path: null
-    force_recompute: false # set to true to recompute the stats
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 10
 
-task_type: classification
+    modality_mapping:
+      sentinel2: sentinel2
+
+    temporal_modalities:
+      - sentinel2
