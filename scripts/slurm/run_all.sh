@@ -32,8 +32,8 @@ EXPERIMENTS=(
     # "phenology/transformer"
     # "yieldmapping/lstm"
     # "yieldmapping/transformer"
-    "cybench/cropfm"
-    "breizhcrop/cropfm"
+    # "cybench/cropfm"
+    # "breizhcrop/cropfm"
     "phenology/cropfm"
 )
 

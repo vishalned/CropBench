@@ -16,3 +16,13 @@ root:
 
 disable_existing_loggers: true
 
+loggers:
+  lightning:
+    level: INFO
+    handlers: [console]
+    propagate: false
+  pytorch_lightning:
+    level: INFO
+    handlers: [console]
+    propagate: false
+
