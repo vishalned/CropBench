@@ -28,23 +28,38 @@ def main():
     print("Loading Swiss yield mapping dataset (winter wheat)...")
     dataset = YieldMappingSwitzerlandDataset(
         root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
-        crop_name="ww",
-        target_column="yield",
+        crop_name="cereals",
         split="train",
     )
 
+    print(f"Dataset size: {len(dataset)}")
+    print(f"Sequence length: {dataset.sequence_length}")
+    print(f"Number of features: {dataset.num_features}")
+    print(f"Number of classes: {dataset.num_classes}")
+    print(f"Crop name: {dataset.crop_name}")
+
+    x, y, extras = dataset[0]
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    print(f"Shape of y: {y.shape}")
+    print(f"Extras: {extras.keys()}")
+    print(f"feature names: {extras.get('feature_names')}")
+    # exit()
+
     val_dataset = YieldMappingSwitzerlandDataset(
         root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
-        crop_name="ww",
-        target_column="yield",
+        crop_name="cereals",
         split="val",
     )
     test_dataset = YieldMappingSwitzerlandDataset(
         root_dir="/gpfs/work4/0/prjs1788/CropBench/data/yieldmapping",
-        crop_name="ww",
-        target_column="yield",
+        crop_name="cereals",
         split="test",
     )
+
+    print(f"Val dataset size: {len(val_dataset)}")
+    print(f"Test dataset size: {len(test_dataset)}")
+    exit()
 
     weekly = TemporalAggregationDataset(dataset, freq='weekly')
     compute_dataset_stats(weekly, "data/train_normalizer_stats.json")

@@ -14,20 +14,86 @@ def main():
     dataset = AfricaCropTypeMappingDataset(
         root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
         country='ghana',  # or 'southsudan'
-        split='train'
+        split='train',
+        modalities=['sentinel2'],
+        resize_planet=False,
+        calculate_bands=False,
+        normalize=True
     )
 
-    dataset_flattened = SpatialFlatteningDataset(dataset)
-    dataset_aggregated = TemporalAggregationDataset(dataset)
+    val_dataset = AfricaCropTypeMappingDataset(
+        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
+        country='ghana',  # or 'southsudan'
+        split='val',
+        modalities=['sentinel2'],
+        resize_planet=False,
+        calculate_bands=False,
+        normalize=True
+    )
 
-    print(f"Dataset flattened size: {len(dataset_flattened)}")
-    print(f"Dataset aggregated size: {len(dataset_aggregated)}")
+    test_dataset = AfricaCropTypeMappingDataset(
+        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
+        country='ghana',  # or 'southsudan'
+        split='test',
+        modalities=['sentinel2'],
+        resize_planet=False,
+        calculate_bands=False,
+        normalize=True
+    )
 
-    print(f"shape of flattened sample: {dataset_flattened[0][0]['s2'].shape}")
-    print(f"shape of aggregated sample: {dataset_aggregated[0][0]['s2'].shape}")
+    print(f"Train dataset size: {len(dataset)}")
+    print(f"Val dataset size: {len(val_dataset)}")
+    print(f"Test dataset size: {len(test_dataset)}")
+    print(f"Sequence length: {dataset.sequence_length}")
+    print(f"Number of features: {dataset.num_features}")
+    print(f"Number of classes: {dataset.num_classes}")
 
+    x, y, extras = dataset[0]
+    print(f"x: {x.keys()}")
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    print(f"y: {y.shape}")
+    print(f"y values: {y.unique()}")
+    print(f"extras: {extras.keys()}")
+    print(f"feature names: {extras.get('feature_names')}")
+    print(f"feature groupings: {extras.get('feature_groupings')}")
 
     exit()
+
+    print("--------------------------------")
+    print("Flattening dataset...")
+    print("--------------------------------")
+
+    dataset_flattened = SpatialFlatteningDataset(dataset)
+
+    print(f"Dataset flattened size: {len(dataset_flattened)}")
+    print(f"Sequence length: {dataset_flattened.sequence_length}")
+    print(f"Number of features: {dataset_flattened.num_features}")
+    print(f"Number of classes: {dataset_flattened.num_classes}")
+
+    x, y, extras = dataset_flattened[0]
+    print(f"x: {x.keys()}")
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    # exit()
+
+    print("--------------------------------")
+    print("Aggregating dataset...")
+    print("--------------------------------")
+    dataset_aggregated = TemporalAggregationDataset(dataset_flattened)
+
+    print(f"Dataset aggregated size: {len(dataset_flattened)}")
+    print(f"Dataset aggregated size: {len(dataset_aggregated)}")
+    print(f"Sequence length: {dataset_aggregated.sequence_length}")
+    print(f"Number of features: {dataset_aggregated.num_features}")
+    print(f"Number of classes: {dataset_aggregated.num_classes}")
+
+    x, y, extras = dataset_aggregated[0]
+    print(f"x: {x.keys()}")
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    exit()
+
     
     print(f"Dataset size: {len(dataset)}")
     print(f"Sequence length: {dataset.sequence_length}")

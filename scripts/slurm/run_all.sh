@@ -1,0 +1,64 @@
+#!/bin/bash
+
+#SBATCH --job-name=run_cropfm_baselines
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
+#SBATCH --ntasks=1
+#SBATCH --mem=64G
+#SBATCH --partition=rome
+#SBATCH --cpus-per-task=4
+#SBATCH --time=2-00:00:00
+
+echo "Job started at:  $(date)"
+start_ts=$(date +%s)
+
+source ~/.bashrc
+conda activate cropbench
+####### NAIVE BASELINES #######
+EXPERIMENTS=(
+    # "cybench/linear"
+    # "cybench/rf"
+    # "cybench/xgboost"
+    # "phenology/gdd"
+    # "phenology/rf"
+    # "phenology/xgboost"
+    # "yieldmapping/rf"
+    # "breizhcrop/rf"
+    # "africa/southsudan_rf"
+    # "africa/ghana_rf"
+    # "cybench/lstm"
+    # "cybench/transformer"
+    # "phenology/lstm"
+    # "phenology/transformer"
+    # "yieldmapping/lstm"
+    # "yieldmapping/transformer"
+    # "cybench/cropfm"
+    # "breizhcrop/cropfm"
+    "phenology/cropfm"
+)
+
+experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
+echo "Running foundation-model baselines: $experiment_list"
+python -u train.py -m +experiment="$experiment_list"
+
+
+# # ####### NEURAL NETWORKS #######
+# EXPERIMENTS=(
+#     "cybench/lstm"
+#     "cybench/transformer"
+#     "phenology/lstm"
+#     "phenology/transformer"
+#     "yieldmapping/lstm"
+#     "yieldmapping/transformer"
+# )
+# experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
+# echo "Running neural networks: $experiment_list"
+# python train.py -m +experiment="$experiment_list"
+
+
+echo "Job finished at:  $(date)"
+end_ts=$(date +%s)
+elapsed=$(( end_ts - start_ts ))
+
+echo "Job runtime: ${elapsed} seconds (~$((elapsed/60)) minutes)"
+

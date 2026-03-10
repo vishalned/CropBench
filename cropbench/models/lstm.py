@@ -7,10 +7,9 @@ for classification or regression.
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 import torch.nn as nn
+from typing import Dict, Any, List
 from loguru import logger
 
 
@@ -64,39 +63,37 @@ class LSTMBaseline(nn.Module):
 
     def forward(
         self,
-        x: torch.Tensor,
-        lengths: Optional[torch.Tensor] = None,
-        x_static: Optional[torch.Tensor] = None,
+        x_dict: Dict[str, torch.Tensor],
+        extras: Dict[str, Any],
+        modality_roles: Dict[str, List[str]],
     ) -> torch.Tensor:
         """
-        x: (B, T, F_temporal)
-        lengths: optional (B,) int tensor of valid lengths (for masking padding).
-        x_static: optional (B, S) static feature vector to concatenate after temporal encoding.
+        x_dict: Dict[str, torch.Tensor]
+        extras: Dict[str, Any]
+        modality_roles: Dict[str, List[str]]
         """
-        # Pack if lengths provided for correct last-step handling
-        if lengths is not None:
-            # lengths should be on CPU for pack_padded_sequence
-            lengths_cpu = lengths.cpu()
-            packed = nn.utils.rnn.pack_padded_sequence(
-                x, lengths_cpu, batch_first=True, enforce_sorted=False
-            )
-            out, (h_n, c_n) = self.lstm(packed)
-            # h_n: (num_layers * num_dirs, B, hidden_size)
+        x_temporal = []
+        x_static = []
+        for key, value in x_dict.items():
+            if key in modality_roles["temporal"]:
+                x_temporal.append(value)
+            elif key in modality_roles["static"]:
+                x_static.append(value)
+
+        x_temporal = torch.cat(x_temporal, dim=2) # (B, T, F)
+        x_static = torch.cat(x_static, dim=1) if x_static else None # (B, S)
+
+
+        out, (h_n, c_n) = self.lstm(x_temporal)
+        if self.pool == "last":
             if self.lstm.bidirectional:
-                h_last = torch.cat([h_n[-2], h_n[-1]], dim=1)  # (B, hidden_size*2)
+                h_last = torch.cat([h_n[-2], h_n[-1]], dim=1)
             else:
-                h_last = h_n[-1]  # (B, hidden_size)
+                h_last = h_n[-1]
         else:
-            out, (h_n, c_n) = self.lstm(x)
-            if self.pool == "last":
-                if self.lstm.bidirectional:
-                    h_last = torch.cat([h_n[-2], h_n[-1]], dim=1)
-                else:
-                    h_last = h_n[-1]
-            else:
-                # mean over time
-                out = out  # (B, T, hidden_size * num_dirs)
-                h_last = out.mean(dim=1)
+            # mean over time
+            out = out  # (B, T, hidden_size * num_dirs)
+            h_last = out.mean(dim=1)
 
         # Optionally concatenate static features (B, S) after temporal encoding
         if x_static is not None:

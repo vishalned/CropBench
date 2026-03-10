@@ -1,0 +1,57 @@
+_target_: cropbench.models.cropfm.CropFMBackbonePooled
+
+# These are not used directly by CropFMBackbonePooled but kept for
+# compatibility with other backbones.
+input_size: 0
+static_size: 0
+
+# For CYBench yield forecasting this should be 1 (regression target).
+num_classes: 1
+
+embedding_dim: 256
+encoder_depth: 4
+encoder_num_heads: 8
+mlp_ratio: 4.0
+max_sequence_length: 512
+use_pos_embedding: true
+
+# Path to a pretrained CropFM checkpoint (optional). When set, train_fm.py
+# will call backbone.load_from_cropfm_checkpoint(pretrained_ckpt_path).
+pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt
+# pretrained_ckpt_path: null
+
+# Modality configuration: group CYBench feature names into logical modalities.
+# the first part of each dictionary is the modality name used in the finetuning data
+
+# example of modalities_config
+# modalities_config:
+#   modality_dims:
+#     meteo: 6  # 6 vars in finetuning data
+#     soil: 2   # 2 vars in finetuning data
+#     fpar: 1  # just fpar
+#     ndvi: 1   # new modality
+#     soil_moisture: 1   # new modality
+
+#   # 2. MAP TO PRETRAINED MODALITIES
+#   modality_mapping:
+#     meteo: agera5
+#     soil: soil
+#     fpar: fapar
+#     ndvi: sentinel2 # Treat NDVI as a specialized S2 input
+
+#   temporal_modalities:
+#     - meteo
+#     - fpar
+#     - ndvi
+#     - soil_moisture
+
+
+# cropfm was trained with 
+# sentinel2: 12 bands
+# sentinel1: 2 bands
+# agera5: 8 bands
+# fapar: 2 bands (fapar and lai)
+# soil: 12 bands (4 soil variables at 3 levels)
+# elevation: 2 bands (elevation and slope)
+# encoded_coordinates: 4 bands (encoded sin and cos of latitude and longitude)
+

@@ -1,116 +1,47 @@
 from typing import Any, Dict, Tuple
-
 import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-
 class TemporalAggregationDataset(Dataset):
     """
-    Generic temporal aggregation wrapper.
-
-    Wraps a dataset whose __getitem__ returns:
-
-        (x, y, extras)
-
-    and where `extras` contains a `dates` entry:
-
-        extras['dates'] = ...
-
-    The expected structure of `extras['dates']`:
-
-    - If `x` is a dict:
-        extras['dates']: Dict[str, 1D array-like]
-        mapping each key in x that is temporal to its date sequence.
-
-    - If `x` is a single tensor/array:
-        extras['dates']: 1D array-like
-        with the same length as the time dimension of x.
-
-    For each temporal tensor with time on the **last axis** (..., T),
-    this wrapper aggregates along that axis into **calendar-aligned buckets**,
-    replacing T with B where B depends on `freq`:
-
-    - freq='daily'    -> 365 buckets (one per calendar day; day-of-year 0..364)
-    - freq='weekly'   -> 52 buckets (~1 per week)
-    - freq='biweekly' -> 26 buckets (~2 weeks per bucket)
-    - freq='monthly'  -> 12 buckets (calendar months)
-    - freq='dekad'    -> 36 buckets (~10-day periods)
-
-    Aggregation strategy (`strategy` parameter) determines how values within
-    each bucket are combined:
-    - 'mean' (default): Average of all values in the bucket
-    - 'max': Maximum value in the bucket
-    - 'min': Minimum value in the bucket
-    - 'sum': Sum of all values in the bucket
-    - 'median': Median value in the bucket
-
-    Buckets with no observations are set to zero.
+    Temporal aggregation wrapper that maps source sequences to fixed calendar buckets.
+    Supports expansion (e.g., len 10 -> len 52) by placing data in specific buckets
+    and leaving others as zeros.
     """
 
     def __init__(
         self,
-        base_dataset: Dataset,
+        dataset: Dataset,
         freq: str = "weekly",
         dates_key: str = "dates",
-        strategy: str = "mean",
     ):
-        if freq not in {"daily", "weekly", "biweekly", "monthly", "dekad"}:
-            raise ValueError(
-                f"freq must be one of 'daily', 'weekly', 'biweekly', 'monthly', 'dekad', got {freq!r}"
-            )
-        if strategy not in {"mean", "max", "min", "sum", "median"}:
-            raise ValueError(
-                f"strategy must be one of 'mean', 'max', 'min', 'sum', 'median', got {strategy!r}"
-            )
-        self.base_dataset = base_dataset
+        self._dataset = dataset
         self.freq = freq
         self.dates_key = dates_key
-        self.strategy = strategy
 
     def __len__(self) -> int:
-        return len(self.base_dataset)
+        return len(self._dataset)
 
     @property
     def num_classes(self) -> int:
-        """
-        Forward num_classes from the base dataset when available.
-        """
-        return self.base_dataset.num_classes
+        return self._dataset.num_classes
 
     @property
     def num_features(self) -> int:
-        """
-        Forward num_features from the base dataset when available.
-        Aggregation does not change the feature dimension.
-        """
-        return self.base_dataset.num_features
+        return self._dataset.num_features
 
     @property
     def sequence_length(self) -> int:
-        """
-        Sequence length AFTER aggregation (number of time buckets).
-        """
-        # Fixed by freq
-        if self.freq == "daily":
-            return 365
-        if self.freq == "weekly":
-            return 52
-        if self.freq == "biweekly":
-            return 26
-        if self.freq == "monthly":
-            return 12
-        if self.freq == "dekad":
-            return 36
+        match self.freq:
+            case "daily": return 365
+            case "weekly": return 52
+            case "biweekly": return 26
+            case "monthly": return 12
+            case "dekad": return 36
+            case _: return self._dataset.sequence_length
 
-    # ------------------------------------------------------------------
-    # Time bucketing helpers
-    # ------------------------------------------------------------------
     def _to_numpy_dates(self, dates: Any) -> np.ndarray:
-        """
-        Convert a dates object (torch.Tensor, np.ndarray, list) to a numpy int64 array
-        of shape (T,) with YYYYMMDD integers.
-        """
         if isinstance(dates, torch.Tensor):
             dates_np = dates.detach().cpu().numpy()
         else:
@@ -118,227 +49,102 @@ class TemporalAggregationDataset(Dataset):
         return dates_np.astype(np.int64)
 
     def _compute_buckets(self, dates: Any) -> Tuple[np.ndarray, int]:
-        """
-        Compute bucket indices and number of buckets for a 1D dates array.
-
-        Dates are integers in YYYYMMDD format (e.g., 20200115), or convertible
-        to that format.
-        """
         dates_np = self._to_numpy_dates(dates)
         years = dates_np // 10000
         months = (dates_np % 10000) // 100
         days = dates_np % 100
 
         if self.freq == "monthly":
-            # Simple calendar-month bucketing: 0..11
             bucket_indices = (months - 1).astype(np.int64)
-            num_buckets = 12
-        else:
-            # Convert to day-of-year (0..364 or 0..365 for leap years) using numpy datetime
-            date_strs = [
-                f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
-                for y, m, d in zip(years, months, days)
-            ]
-            dates_array = np.array(date_strs, dtype="datetime64[D]")
-            # Use year of first date as reference
-            year0 = int(str(dates_array[0])[:4])
-            year_start = np.datetime64(f"{year0:04d}-01-01")
-            day_of_year = (dates_array - year_start).astype("timedelta64[D]").astype(int)
+            return bucket_indices, 12
 
-            if self.freq == "daily":
-                # 365 buckets: day-of-year 0..364; clip so leap-day (365) maps to 364
-                num_buckets = 365
-                bucket_indices = np.clip(day_of_year, 0, num_buckets - 1).astype(np.int64)
-            elif self.freq == "weekly":
-                width = 7
-                num_buckets = 52
-                bucket_indices = (day_of_year // width).astype(np.int64)
-                bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
-            elif self.freq == "biweekly":
-                width = 14
-                num_buckets = 26
-                bucket_indices = (day_of_year // width).astype(np.int64)
-                bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
-            elif self.freq == "dekad":
-                width = 10
-                num_buckets = 36
-                bucket_indices = (day_of_year // width).astype(np.int64)
-                bucket_indices = np.clip(bucket_indices, 0, num_buckets - 1)
-            else:
-                raise RuntimeError(f"Unsupported freq: {self.freq}")
+        # Compute DOY for calendar-based frequencies
+        date_strs = [f"{int(y):04d}-{int(m):02d}-{int(d):02d}" for y, m, d in zip(years, months, days)]
+        dates_array = np.array(date_strs, dtype="datetime64[D]")
+        
+        # We assume the year of the first date in the sequence is the reference
+        year0 = int(str(dates_array[0])[:4])
+        year_start = np.datetime64(f"{year0:04d}-01-01")
+        day_of_year = (dates_array - year_start).astype("timedelta64[D]").astype(int)
 
+        match self.freq:
+            case "daily":
+                num_buckets, divisor = 365, 1
+            case "weekly":
+                num_buckets, divisor = 52, 7
+            case "biweekly":
+                num_buckets, divisor = 26, 14
+            case "dekad":
+                num_buckets, divisor = 36, 10
+            case _:
+                return np.zeros_like(day_of_year, dtype=np.int64), 1
+
+        bucket_indices = (day_of_year // divisor).clip(0, num_buckets - 1).astype(np.int64)
         return bucket_indices, num_buckets
 
-    def _aggregate_series(
-        self,
-        series: torch.Tensor,
-        dates: Any,
-    ) -> torch.Tensor:
+    def _aggregate_all(self, series: torch.Tensor, dates_raw: Any) -> Tuple[torch.Tensor, torch.Tensor]:
         """
-        Aggregate a temporal tensor along its last axis.
-
-        Args:
-            series: Tensor with shape (..., T) where T is time dimension.
-            dates:  1D array-like of length T with YYYYMMDD integers.
-
-        Returns:
-            Tensor with shape (..., B) where B is the number of buckets.
+        Maps (..., T) features and (T,) dates into (..., num_buckets) and (num_buckets,).
         """
-        if series.ndim < 1:
-            raise ValueError(
-                "TemporalAggregationDataset expects tensor with at least 1 dimension "
-                f"(time on the last axis). Got shape {tuple(series.shape)}."
-            )
-
         *prefix_dims, T = series.shape
-        if T == 0:
-            raise ValueError("Temporal dimension T is zero; cannot aggregate.")
+        bucket_indices, num_buckets = self._compute_buckets(dates_raw)
+        dates_np = self._to_numpy_dates(dates_raw)
 
-        bucket_indices, num_buckets = self._compute_buckets(dates)
-        if bucket_indices.shape[0] != T:
-            raise ValueError(
-                f"Length of dates ({bucket_indices.shape[0]}) does not match "
-                f"time dimension T ({T})."
-            )
-
-        # Flatten prefix dims for efficient accumulation: (N, T)
+        # 1. Aggregate Features
         series_flat = series.reshape(-1, T)
         N = series_flat.shape[0]
 
-        if self.strategy == "mean":
-            # Mean: accumulate sum and count, then divide
-            out_flat = torch.zeros(
-                (N, num_buckets), dtype=series.dtype, device=series.device
-            )
-            counts_flat = torch.zeros(
-                (N, num_buckets), dtype=torch.long, device=series.device
-            )
-            for t in range(T):
-                b = int(bucket_indices[t])
-                out_flat[:, b] += series_flat[:, t]
-                counts_flat[:, b] += 1
-            # Avoid division by zero
-            counts_safe = counts_flat.clamp_min(1).to(series.dtype)
-            out_flat = out_flat / counts_safe
-            # Where count was zero (no observations), set to zero
-            mask_zero = counts_flat == 0
-            if mask_zero.any():
-                out_flat[mask_zero] = 0.0
+        out_flat = torch.zeros((N, num_buckets), dtype=series.dtype, device=series.device)
+        counts_flat = torch.zeros((N, num_buckets), dtype=torch.long, device=series.device)
+        
+        # 2. Map Dates
+        # We'll store representative dates for each bucket
+        agg_dates = np.zeros(num_buckets, dtype=np.int64)
+        dates_filled = np.zeros(num_buckets, dtype=bool)
 
-        elif self.strategy == "max":
-            # Max: initialize with -inf, take max per bucket
-            out_flat = torch.full(
-                (N, num_buckets),
-                float("-inf"),
-                dtype=series.dtype,
-                device=series.device,
-            )
-            counts_flat = torch.zeros(
-                (N, num_buckets), dtype=torch.long, device=series.device
-            )
-            for t in range(T):
-                b = int(bucket_indices[t])
-                out_flat[:, b] = torch.maximum(out_flat[:, b], series_flat[:, t])
-                counts_flat[:, b] += 1
-            # Where count was zero (no observations), set to zero
-            mask_zero = counts_flat == 0
-            if mask_zero.any():
-                out_flat[mask_zero] = 0.0
-
-        elif self.strategy == "min":
-            # Min: initialize with +inf, take min per bucket
-            out_flat = torch.full(
-                (N, num_buckets),
-                float("inf"),
-                dtype=series.dtype,
-                device=series.device,
-            )
-            counts_flat = torch.zeros(
-                (N, num_buckets), dtype=torch.long, device=series.device
-            )
-            for t in range(T):
-                b = int(bucket_indices[t])
-                out_flat[:, b] = torch.minimum(out_flat[:, b], series_flat[:, t])
-                counts_flat[:, b] += 1
-            # Where count was zero (no observations), set to zero
-            mask_zero = counts_flat == 0
-            if mask_zero.any():
-                out_flat[mask_zero] = 0.0
-
-        elif self.strategy == "sum":
-            # Sum: just accumulate
-            out_flat = torch.zeros(
-                (N, num_buckets), dtype=series.dtype, device=series.device
-            )
-            counts_flat = torch.zeros(
-                (N, num_buckets), dtype=torch.long, device=series.device
-            )
-            for t in range(T):
-                b = int(bucket_indices[t])
-                out_flat[:, b] += series_flat[:, t]
-                counts_flat[:, b] += 1
-            # Where count was zero (no observations), set to zero
-            mask_zero = counts_flat == 0
-            if mask_zero.any():
-                out_flat[mask_zero] = 0.0
-
-        elif self.strategy == "median":
-            # Median: collect values per bucket, then compute median
-            # Group values by bucket for each feature
-            out_flat = torch.zeros(
-                (N, num_buckets), dtype=series.dtype, device=series.device
-            )
-            counts_flat = torch.zeros(
-                (N, num_buckets), dtype=torch.long, device=series.device
-            )
+        for t, b in enumerate(bucket_indices):
+            b_int = int(b)
+            out_flat[:, b_int] += series_flat[:, t]
+            counts_flat[:, b_int] += 1
             
-            # Collect values per bucket (per feature)
-            for n in range(N):
-                for b in range(num_buckets):
-                    # Find all timesteps that belong to this bucket
-                    mask = bucket_indices == b
-                    if mask.any():
-                        values = series_flat[n, mask]
-                        out_flat[n, b] = torch.median(values)
-                        counts_flat[n, b] = len(values)
-            
-            # Where count was zero (no observations), set to zero
-            mask_zero = counts_flat == 0
-            if mask_zero.any():
-                out_flat[mask_zero] = 0.0
+            if not dates_filled[b_int]:
+                agg_dates[b_int] = dates_np[t]
+                dates_filled[b_int] = True
 
-        else:
-            raise RuntimeError(f"Unsupported aggregation strategy: {self.strategy}")
+        # Mean aggregation: only divide where we have data
+        mask = counts_flat > 0
+        out_flat[mask] = out_flat[mask] / counts_flat[mask].to(series.dtype)
+        
+        final_series = out_flat.reshape(*prefix_dims, num_buckets)
+        final_dates = torch.from_numpy(agg_dates).long()
 
-        return out_flat.reshape(*prefix_dims, num_buckets)
+        return final_series, final_dates
 
     def __getitem__(self, idx: int):
-        x, y, extras = self.base_dataset[idx]
-
-        if self.dates_key not in extras:
-            raise KeyError(
-                f"TemporalAggregationDataset expects extras[{self.dates_key!r}] "
-                "to contain date information."
-            )
+        x, y, extras = self._dataset[idx]
         dates_meta = extras[self.dates_key]
 
-        # Case 1: x is a dict of temporal series
-        if isinstance(x, dict):
-            x_agg: Dict[str, torch.Tensor] = {}
+        x_agg: Dict[str, torch.Tensor] = {}
+        
+        if isinstance(dates_meta, dict):
+            new_dates_dict = {}
             for key, tensor in x.items():
-                # dates_meta can be a dict[key -> dates] or a single dates array
-                if isinstance(dates_meta, dict):
-                    dates_for_key = dates_meta.get(key)
-                    if dates_for_key is None:
-                        # No dates for this key: pass through unchanged
-                        x_agg[key] = tensor
-                    else:
-                        x_agg[key] = self._aggregate_series(tensor, dates_for_key)
-                else:
-                    # Single dates vector shared across all keys
-                    x_agg[key] = self._aggregate_series(tensor, dates_meta)
+                dates_for_key = dates_meta.get(key)
+                if dates_for_key is None:
+                    raise ValueError(f"Dates for key {key} not found")
+                
+                feat_agg, d_agg = self._aggregate_all(tensor, dates_for_key)
+                x_agg[key] = feat_agg
+                new_dates_dict[key] = d_agg
+            extras[self.dates_key] = new_dates_dict
         else:
-            # Case 2: x is a single temporal tensor
-            x_agg = self._aggregate_series(x, dates_meta)
+            # Shared dates across all features
+            # Get aggregated dates from the first feature group
+            first_key = list(x.keys())[0]
+            for key, tensor in x.items():
+                feat_agg, d_agg = self._aggregate_all(tensor, dates_meta)
+                x_agg[key] = feat_agg
+                if key == first_key:
+                    extras[self.dates_key] = d_agg
 
         return x_agg, y, extras

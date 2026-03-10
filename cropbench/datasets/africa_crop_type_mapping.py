@@ -18,8 +18,8 @@ from .base import BaseCropDataset
 
 # Band indices
 BANDS = {
-    's1': {'VV': 0, 'VH': 1, 'RATIO': 2},
-    's2': {
+    'sentinel1': {'VV': 0, 'VH': 1, 'RATIO': 2},
+    'sentinel2': {
         '10': {'BLUE': 0, 'GREEN': 1, 'RED': 2, 'RDED1': 3, 'RDED2': 4, 'RDED3': 5, 
                'NIR': 6, 'RDED4': 7, 'SWIR1': 8, 'SWIR2': 9},
         '4': {'BLUE': 0, 'GREEN': 1, 'RED': 2, 'NIR': 3}
@@ -27,13 +27,19 @@ BANDS = {
     'planet': {'4': {'BLUE': 0, 'GREEN': 1, 'RED': 2, 'NIR': 3}}
 }
 
+FEATURE_GROUPINGS = {
+    'sentinel1': ['VV', 'VH', 'RATIO'],
+    'sentinel2': ['BLUE', 'GREEN', 'RED', 'RDED1', 'RDED2', 'RDED3', 'NIR', 'RDED4', 'SWIR1', 'SWIR2'],
+    'planet': ['BLUE', 'GREEN', 'RED', 'NIR']
+}
+
 # Normalization statistics per country
 MEANS = {
-    's1': {
+    'sentinel1': {
         'ghana': torch.Tensor([-10.50, -17.24, 1.17]),
         'southsudan': torch.Tensor([-9.02, -15.26, 1.15])
     },
-    's2': {
+    'sentinel2': {
         'ghana': torch.Tensor([2620.00, 2519.89, 2630.31, 2739.81, 3225.22, 3562.64, 
                                 3356.57, 3788.05, 2915.40, 2102.65]),
         'southsudan': torch.Tensor([2119.15, 2061.95, 2127.71, 2277.60, 2784.21, 3088.40, 
@@ -43,7 +49,7 @@ MEANS = {
         'ghana': torch.Tensor([1264.81, 1255.25, 1271.10, 2033.22]),
         'southsudan': torch.Tensor([1091.30, 1092.23, 1029.28, 2137.77])
     },
-    's2_cldfltr': {
+    'sentinel2_cldfltr': {
         'ghana': torch.Tensor([1362.68, 1317.62, 1410.74, 1580.05, 2066.06, 2373.60, 
                                 2254.70, 2629.11, 2597.50, 1818.43]),
         'southsudan': torch.Tensor([1137.58, 1127.62, 1173.28, 1341.70, 1877.70, 2180.27, 
@@ -52,11 +58,11 @@ MEANS = {
 }
 
 STDS = {
-    's1': {
+    'sentinel1': {
         'ghana': torch.Tensor([3.57, 4.86, 5.60]),
         'southsudan': torch.Tensor([4.49, 6.68, 21.75])
     },
-    's2': {
+    'sentinel2': {
         'ghana': torch.Tensor([2171.62, 2085.69, 2174.37, 2084.56, 2058.97, 2117.31, 
                                 1988.70, 2099.78, 1209.48, 918.19]),
         'southsudan': torch.Tensor([2113.41, 2026.64, 2126.10, 2093.35, 2066.81, 2114.85, 
@@ -66,7 +72,7 @@ STDS = {
         'ghana': torch.Tensor([602.51, 598.66, 637.06, 966.27]),
         'southsudan': torch.Tensor([526.06, 517.05, 543.74, 1022.14])
     },
-    's2_cldfltr': {
+    'sentinel2_cldfltr': {
         'ghana': torch.Tensor([511.19, 495.87, 591.44, 590.27, 745.81, 882.05, 811.14, 
                                 959.09, 964.64, 809.53]),
         'southsudan': torch.Tensor([548.64, 547.45, 660.28, 677.55, 896.28, 1066.91, 
@@ -95,13 +101,15 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
     
     Returns:
         __getitem__ returns (x_dict, y_map, extras_dict) where:
-        - x_dict: Dictionary with keys 's1', 's2', 'planet', each containing 
+        - x_dict: Dictionary with keys 'sentinel1', 'sentinel2', 'planet', each containing 
                  tensors of shape (C, H, W, T) where C=channels, H=W=64, T=time steps.
                  Time is on the last axis. Raw temporal sequences (no padding).
         - y_map: Crop type label map as tensor of shape (H, W) with integer labels (0-3)
         - extras_dict: Dictionary with 'location_id' and 'dates' keys.
-                       'dates' is a dict mapping modality keys ('s1', 's2', 'planet') to
+                       'dates' is a dict mapping modality keys ('sentinel1', 'sentinel2', 'planet') to
                        1D tensors of YYYYMMDD integers matching each modality's time dimension.
+                       'feature_names' contains a list of feature names.
+                       'feature_groupings' contains a dictionary of feature groupings.
     
     Supported countries:
         - 'ghana' (or 'official')
@@ -126,7 +134,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         root_dir: str,
         country: str = 'ghana',
         split: str = 'train',
-        modalities: List[str] = ['s2'],
+        modalities: List[str] = ['sentinel2'],
         resize_planet: bool = False,
         calculate_bands: bool = True,
         normalize: bool = True
@@ -179,10 +187,10 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         
         Returns:
             Tuple of (x, y, extras) where:
-            - x: Dictionary with keys 's1', 's2', 'planet', each containing 
+            - x: Dictionary with keys 'sentinel1', 'sentinel2', 'planet', each containing 
                  tensors of shape (C, H, W, T)
             - y: Label tensor of shape (H, W) with crop type labels
-            - extras: Dictionary with 'location_id' key
+            - extras: Dictionary with keys: 'location_id', 'dates', 'feature_names', 'feature_groupings'
         """
         loc_id = f'{self._y_array[idx].item():06d}'
         location_id = self._y_array[idx].item()
@@ -195,13 +203,19 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         
         # Metadata / dates
         dates = self.get_metadata(idx)
-        
+
+        x_renamed = {}
+        for key, value in x.items():
+            x_renamed[key] = value
+
         # Return extras dict with location_id and dates (for temporal wrappers)
         extras = {
             'location_id': location_id,
             'dates': dates,
+            'feature_names': list(x_renamed.keys()),
+            'feature_groupings': {key: value for key, value in FEATURE_GROUPINGS.items() if key in x_renamed.keys()},
         }
-        return x, y, extras
+        return x_renamed, y, extras
     
     def _get_input(self, loc_id: str) -> Dict[str, torch.Tensor]:
         """Load and process input satellite imagery."""
@@ -211,23 +225,23 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
         
         result = {}
         for modality in self.modalities:
-            if modality == 's1':
-                s1 = torch.from_numpy(images[modality])
+            if modality == 'sentinel1':
+                s1 = torch.from_numpy(images['s1'])
                 if self._normalize:
-                    s1 = self._normalization(s1, 's1')
-                result[modality] = s1
-            elif modality == 's2':
-                s2 = torch.from_numpy(images[modality].astype(np.int32))
+                    s1 = self._normalization(s1, 'sentinel1')
+                result['sentinel1'] = s1
+            elif modality == 'sentinel2':
+                s2 = torch.from_numpy(images['s2'].astype(np.int32))
                 if self._normalize:
-                    s2 = self._normalization(s2, 's2')
+                    s2 = self._normalization(s2, 'sentinel2')
                 if self._calculate_bands:
-                    ndvi_s2 = (s2[BANDS['s2']['10']['NIR']] - s2[BANDS['s2']['10']['RED']]) / \
-                              (s2[BANDS['s2']['10']['NIR']] + s2[BANDS['s2']['10']['RED']] + 1e-8)
-                    gcvi_s2 = (s2[BANDS['s2']['10']['NIR']] / (s2[BANDS['s2']['10']['GREEN']] + 1e-8)) - 1
+                    ndvi_s2 = (s2[BANDS['sentinel2']['10']['NIR']] - s2[BANDS['sentinel2']['10']['RED']]) / \
+                              (s2[BANDS['sentinel2']['10']['NIR']] + s2[BANDS['sentinel2']['10']['RED']] + 1e-8)
+                    gcvi_s2 = (s2[BANDS['sentinel2']['10']['NIR']] / (s2[BANDS['sentinel2']['10']['GREEN']] + 1e-8)) - 1
                     s2 = torch.cat((s2, torch.unsqueeze(ndvi_s2, 0), torch.unsqueeze(gcvi_s2, 0)), 0)
-                result[modality] = s2
+                result['sentinel2'] = s2
             elif modality == 'planet':
-                planet = torch.from_numpy(images[modality].astype(np.int32))
+                planet = torch.from_numpy(images['planet'].astype(np.int32))
                 if self._resize_planet:
                     planet = planet.permute(3, 0, 1, 2)
                     planet = transforms.Resize(IMG_DIM)(planet)
@@ -241,9 +255,9 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
                                   (planet[BANDS['planet']['4']['NIR']] + planet[BANDS['planet']['4']['RED']] + 1e-8)
                     gcvi_planet = (planet[BANDS['planet']['4']['NIR']] / (planet[BANDS['planet']['4']['GREEN']] + 1e-8)) - 1
                     planet = torch.cat((planet, torch.unsqueeze(ndvi_planet, 0), torch.unsqueeze(gcvi_planet, 0)), 0)
-                result[modality] = planet
+                result['planet'] = planet
             else:
-                raise ValueError(f"Modality {modality} not recognized. Must be 's1', 's2', or 'planet'")
+                raise ValueError(f"Modality {modality} not recognized. Must be 'sentinel1', 'sentinel2', or 'planet'")
         
         return result
 
@@ -294,8 +308,8 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
             return dates
         
         return {
-            's1': _load_dates('s1'),
-            's2': _load_dates('s2'),
+            'sentinel1': _load_dates('s1'),
+            'sentinel2': _load_dates('s2'),
             'planet': _load_dates('planet')
         }
     
@@ -323,7 +337,7 @@ class AfricaCropTypeMappingDataset(BaseCropDataset):
             # S1 has 3 bands
             # Planet has 4 base + 2 calculated = 6
             # Total: 12 + 3 + 6 = 21 features
-            base_features = 12 + 3 + 6  # s2 + s1 + planet
+            base_features = 10  # s2 base bands
             self._num_features = base_features
         return self._num_features
     

@@ -1,0 +1,20 @@
+# @package _global_
+defaults:
+  - _base/yieldmapping
+  - override /model: cropfm
+  - override /trainer: lightning_fm
+  - _self_
+
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 10
+      meteo: 4
+
+    modality_mapping:
+      sentinel2: sentinel2
+      meteo: agera5
+
+    temporal_modalities:
+      - sentinel2
+      - meteo

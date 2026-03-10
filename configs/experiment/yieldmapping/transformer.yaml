@@ -1,0 +1,7 @@
+# @package _global_
+defaults:
+  - _base/yieldmapping
+  - override /model: transformer
+  - override /trainer: lightning_nn
+  - _self_
+

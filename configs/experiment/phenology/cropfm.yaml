@@ -1,0 +1,22 @@
+# @package _global_
+defaults:
+  - _base/phenology
+  - override /model: cropfm
+  - override /trainer: lightning_fm
+  - _self_
+
+preprocessing:
+  temporal:
+    use_temporal_freq: weekly
+    use_temporal_strategy: mean
+
+model:
+  modalities_config:
+    modality_dims:
+      meteo: 2  # 2 vars in finetuning data
+
+    modality_mapping:
+      meteo: agera5
+
+    temporal_modalities:
+      - meteo

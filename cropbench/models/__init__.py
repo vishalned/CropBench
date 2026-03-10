@@ -8,6 +8,7 @@ from .lstm import LSTMBaseline
 from .transformer import TransformerBaseline
 from .phenology_gdd import PhenologyGDDBaseline
 from .yield_trend import YieldLinearTrendBaseline
+from .cropfm import CropFMBackbonePooled
 
 __all__ = [
     "RandomForestBaseline",
@@ -16,4 +17,5 @@ __all__ = [
     "TransformerBaseline",
     "PhenologyGDDBaseline",
     "YieldLinearTrendBaseline",
+    "CropFMBackbonePooled",
 ]

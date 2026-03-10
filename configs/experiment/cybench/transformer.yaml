@@ -1,0 +1,8 @@
+# @package _global_
+defaults:
+  - _base/cybench
+  - override /model: transformer
+  - override /trainer: lightning_nn
+  - _self_
+
+

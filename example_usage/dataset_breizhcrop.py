@@ -16,7 +16,7 @@ def main():
     val_dataset = BreizhCropDataset(level='L2A', split='val', root_dir=root)
     test_dataset = BreizhCropDataset(level='L2A', split='test', root_dir=root)
 
-
+    
     # Use train split for reporting common properties
     print(f"Train size: {len(train_dataset)}")
     print(f"Val size: {len(val_dataset)}")
@@ -24,6 +24,17 @@ def main():
     print(f"Sequence length: {train_dataset.sequence_length}")
     print(f"Number of features: {train_dataset.num_features}")
     print(f"Number of classes: {train_dataset.num_classes}")
+
+
+    x, y, extras = train_dataset[0]
+    print(f"x: {x.keys()}")
+    for key, value in x.items():
+        print(f"  {key}: {value.shape}")
+    print(f"y: {y.shape}")
+    print(f"extras: {extras.keys()}")
+    print(f"feature names: {extras.get('feature_names')}")
+    print(f"feature groupings: {extras.get('feature_groupings')}")
+    exit()
 
 
     weekly = TemporalAggregationDataset(train_dataset, freq='weekly')
