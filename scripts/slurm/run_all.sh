@@ -39,7 +39,7 @@ EXPERIMENTS=(
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running foundation-model baselines: $experiment_list"
-python train.py -m +experiment="$experiment_list"
+python -u train.py -m +experiment="$experiment_list"
 
 
 # # ####### NEURAL NETWORKS #######

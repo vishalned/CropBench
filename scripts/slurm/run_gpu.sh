@@ -40,4 +40,4 @@ EXPERIMENTS=(
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running foundation-model baselines: $experiment_list"
-python train.py -m +experiment="$experiment_list" batch_size=128
+python -u train.py -m +experiment="$experiment_list" batch_size=128
