@@ -17,7 +17,11 @@ use_pos_embedding: true
 
 # Path to a pretrained CropFM checkpoint (optional). When set, train_fm.py
 # will call backbone.load_from_cropfm_checkpoint(pretrained_ckpt_path).
+# europe pretrain
 pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt
+
+# global pretrain
+# pretrained_ckpt_path: /gpfs/home2/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global/model_checkpoints/last.ckpt
 # pretrained_ckpt_path: null
 
 # Modality configuration: group CYBench feature names into logical modalities.

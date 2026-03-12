@@ -8,7 +8,7 @@
 #SBATCH --partition=gpu_a100
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
-#SBATCH --time=06:00:00
+#SBATCH --time=1-00:00:00
 
 echo "Job started at:  $(date)"
 start_ts=$(date +%s)
