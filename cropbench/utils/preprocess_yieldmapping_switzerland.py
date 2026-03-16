@@ -82,10 +82,14 @@ DEFAULT_S2_BANDS: List[str] = [
 ]
 
 DEFAULT_METEO_COLS: List[str] = [
+    # Upstream covariates_tot.csv commonly includes these weather/derived columns
+    # (names from Perich et al. tables).
+    "cum_rain",
     "avg_temp",
     "day_rain",
     "min_temp",
     "max_temp",
+    "gdd",
     "rel_sun",
 ]
 
@@ -121,6 +125,8 @@ def _pick_feature_columns(df_cov: pd.DataFrame, include_weather: bool) -> List[s
     feat_cols: List[str] = [c for c in DEFAULT_S2_BANDS if c in df_cov.columns]
 
     if include_weather:
+        # Include all meteo-like columns we know about, if present in the covariates table.
+        # This keeps the NPZ feature space flexible; downstream can choose any subset.
         weather_cols = [c for c in DEFAULT_METEO_COLS if c in df_cov.columns]
         feat_cols.extend(weather_cols)
 
@@ -255,13 +261,26 @@ def build_yieldmapping_npz(
     if "coord_id" not in yield_df.columns:
         raise KeyError("Expected column 'coord_id' in yield table.")
 
+    # Upstream treats one sample as (harvest_year, coord_id). Ensure we can build that key.
+    if "harvest_year" not in cov_df.columns:
+        raise KeyError("Expected column 'harvest_year' in covariates table for pixel-year grouping.")
+    if "harvest_year" not in yield_df.columns:
+        raise KeyError("Expected column 'harvest_year' in yield table for pixel-year grouping.")
+
+    # Create a stable UID matching upstream cross-year scripts: "{harvest_year}_{coord_id}"
+    # Note: coord_id may repeat across years; grouping by coord_id alone would mix years.
+    cov_df = cov_df.copy()
+    yield_df = yield_df.copy()
+    cov_df["uid"] = cov_df["harvest_year"].astype(str) + "_" + cov_df["coord_id"].astype(str)
+    yield_df["uid"] = yield_df["harvest_year"].astype(str) + "_" + yield_df["coord_id"].astype(str)
+
     # Ensure we only keep pixels (coord_id) that appear in both tables
-    common_ids = np.intersect1d(cov_df["coord_id"].unique(), yield_df["coord_id"].unique())
-    cov_df = cov_df[cov_df["coord_id"].isin(common_ids)]
-    yield_df = yield_df[yield_df["coord_id"].isin(common_ids)]
+    common_uids = np.intersect1d(cov_df["uid"].unique(), yield_df["uid"].unique())
+    cov_df = cov_df[cov_df["uid"].isin(common_uids)]
+    yield_df = yield_df[yield_df["uid"].isin(common_uids)]
 
     if cov_df.empty or yield_df.empty:
-        raise ValueError("No overlapping coord_id between covariates and yield tables.")
+        raise ValueError("No overlapping (harvest_year, coord_id) between covariates and yield tables.")
 
     # Choose feature columns
     feature_cols = _pick_feature_columns(cov_df, include_weather=include_weather)
@@ -269,17 +288,19 @@ def build_yieldmapping_npz(
 
     # Infer yield column name and build mapping coord_id -> yield
     yield_col = _infer_yield_column(yield_df)
-    yield_map: Dict[int, float] = (
-        yield_df.set_index("coord_id")[yield_col].to_dict()
+    yield_map: Dict[str, float] = (
+        yield_df.set_index("uid")[yield_col].to_dict()
     )
 
     # Basic metadata columns if present
     has_fid = "FID" in cov_df.columns
     has_year = "harvest_year" in cov_df.columns
 
-    groups = cov_df.groupby("coord_id")
+    # Group by pixel-year. This matches the intended sample definition and prevents
+    # accidental mixing of multiple years into one sequence.
+    groups = cov_df.groupby("uid")
     num_samples = len(groups)
-    print(f"Found {num_samples} unique coord_id sequences.")
+    print(f"Found {num_samples} unique pixel-year (uid) sequences.")
 
     F = len(feature_cols)
     print(f"Number of features: {F}")
@@ -287,6 +308,7 @@ def build_yieldmapping_npz(
     # Store variable-length sequences (no padding)
     X_list: List[np.ndarray] = []
     dates_list: List[np.ndarray] = []
+    uids: List[str] = []
     ids: List[int] = []
     fids: List[str] = []
     years: List[int] = []
@@ -295,7 +317,7 @@ def build_yieldmapping_npz(
 
     has_date_col = "date" in cov_df.columns
 
-    for idx, (coord_id, g) in enumerate(groups):
+    for idx, (uid, g) in enumerate(groups):
         # Sort by date if available
         if has_date_col:
             g_sorted = g.sort_values("date")
@@ -354,14 +376,18 @@ def build_yieldmapping_npz(
             if len(dates_array) != cur_len:
                 raise ValueError(
                     f"Date conversion error: got {len(dates_array)} dates but {cur_len} feature rows "
-                    f"for coord_id={coord_id}"
+                    f"for uid={uid}"
                 )
         else:
             # No dates available - create array of zeros with same length as features
             dates_array = np.zeros(cur_len, dtype=np.int64)
 
         dates_list.append(dates_array)
-        ids.append(coord_id)
+        uids.append(str(uid))
+
+        # coord_id is still useful metadata even though uid is the sample key
+        coord_id_val = g["coord_id"].iloc[0]
+        ids.append(coord_id_val)
 
         if has_fid:
             fid_val = g["FID"].iloc[0]
@@ -369,23 +395,18 @@ def build_yieldmapping_npz(
             fid_val = ""
         fids.append(fid_val)
 
-        if has_year:
-            year_val = int(g["harvest_year"].iloc[0])
-        else:
-            # Fallback: infer from first date string if available
-            if has_date_col and len(dates_array) > 0:
-                year_val = dates_array[0] // 10000
-            else:
-                year_val = -1
+        # harvest_year is required above, so this is always present
+        year_val = int(g["harvest_year"].iloc[0])
         years.append(year_val)
 
         crops.append(crop.lower())
 
-        y_val = float(yield_map[coord_id])
+        y_val = float(yield_map[str(uid)])
         yields.append(y_val)
 
     # Convert lists to arrays, ensuring N matches
-    N_effective = len(ids)
+    N_effective = len(uids)
+    uid_arr = np.asarray(uids, dtype=object)
     coord_id_arr = np.asarray(ids)
     fid_arr = np.asarray(fids)
     year_arr = np.asarray(years)
@@ -408,6 +429,7 @@ def build_yieldmapping_npz(
         output_npz,
         X=X_obj,
         dates=dates_obj,
+        uid=uid_arr,
         coord_id=coord_id_arr,
         FID=fid_arr,
         harvest_year=year_arr,
@@ -419,6 +441,7 @@ def build_yieldmapping_npz(
     # Save targets CSV
     out_df = pd.DataFrame(
         {
+            "uid": uid_arr,
             "coord_id": coord_id_arr,
             "FID": fid_arr,
             "harvest_year": year_arr,

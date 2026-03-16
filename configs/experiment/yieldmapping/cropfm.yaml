@@ -9,7 +9,7 @@ model:
   modalities_config:
     modality_dims:
       sentinel2: 10
-      meteo: 4
+      meteo: 2
 
     modality_mapping:
       sentinel2: sentinel2

@@ -112,8 +112,6 @@ class TransformerBaseline(nn.Module):
         x_temporal = torch.cat(x_temporal, dim=2) # (B, T, F)
         x_static = torch.cat(x_static, dim=1) if x_static else None # (B, S)
 
-
-
         B, T, F = x_temporal.shape
         device = x_temporal.device
 

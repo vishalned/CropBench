@@ -68,6 +68,7 @@ class RandomForestBaseline:
         y: (N,) labels (int for classification, float for regression).
         """
         X = np.asarray(X, dtype=np.float32)
+
         y = np.asarray(y).ravel()
         logger.debug(
             "RandomForestBaseline.fit called with X.shape={}, y.shape={}",
@@ -80,5 +81,6 @@ class RandomForestBaseline:
     def predict(self, X: Union[np.ndarray, List[np.ndarray]]) -> np.ndarray:
         """Predict labels or values. X: (N, D) matrix or (D,) single sample."""
         X = np.asarray(X, dtype=np.float32)
+
         logger.debug("RandomForestBaseline.predict called with X.shape={}", X.shape)
         return self._clf.predict(X)

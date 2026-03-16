@@ -48,6 +48,18 @@ class TemporalAggregationDataset(Dataset):
             dates_np = np.asarray(dates)
         return dates_np.astype(np.int64)
 
+    def _pad_to_length(self, series: torch.Tensor, target_len: int) -> torch.Tensor:
+        """
+        Pad a temporal series (...) from length T to target_len along the last axis
+        using zeros. If already target_len, return as-is.
+        """
+        *prefix_dims, T = series.shape
+        if T >= target_len:
+            return series
+        pad_len = target_len - T
+        # pad format is (last_dim_right, last_dim_left, second_last_right, ...)
+        return torch.nn.functional.pad(series, (0, pad_len))
+
     def _compute_buckets(self, dates: Any) -> Tuple[np.ndarray, int]:
         dates_np = self._to_numpy_dates(dates)
         years = dates_np // 10000
@@ -120,31 +132,79 @@ class TemporalAggregationDataset(Dataset):
 
         return final_series, final_dates
 
+    # def __getitem__(self, idx: int):
+    #     x, y, extras = self._dataset[idx]
+    #     dates_meta = extras[self.dates_key]
+
+    #     x_agg: Dict[str, torch.Tensor] = {}
+        
+    #     if isinstance(dates_meta, dict):
+    #         new_dates_dict = {}
+    #         for key, tensor in x.items():
+    #             dates_for_key = dates_meta.get(key)
+    #             if dates_for_key is None:
+    #                 raise ValueError(f"Dates for key {key} not found")
+                
+    #             feat_agg, d_agg = self._aggregate_all(tensor, dates_for_key)
+    #             x_agg[key] = feat_agg
+    #             new_dates_dict[key] = d_agg
+    #         extras[self.dates_key] = new_dates_dict
+    #     else:
+    #         # Shared dates across all features
+    #         # Get aggregated dates from the first feature group
+    #         first_key = list(x.keys())[0]
+    #         for key, tensor in x.items():
+    #             feat_agg, d_agg = self._aggregate_all(tensor, dates_meta)
+    #             x_agg[key] = feat_agg
+    #             if key == first_key:
+    #                 extras[self.dates_key] = d_agg
+
+    #     return x_agg, y, extras
+
     def __getitem__(self, idx: int):
         x, y, extras = self._dataset[idx]
         dates_meta = extras[self.dates_key]
 
-        x_agg: Dict[str, torch.Tensor] = {}
-        
-        if isinstance(dates_meta, dict):
-            new_dates_dict = {}
-            for key, tensor in x.items():
-                dates_for_key = dates_meta.get(key)
-                if dates_for_key is None:
-                    raise ValueError(f"Dates for key {key} not found")
-                
-                feat_agg, d_agg = self._aggregate_all(tensor, dates_for_key)
-                x_agg[key] = feat_agg
-                new_dates_dict[key] = d_agg
-            extras[self.dates_key] = new_dates_dict
-        else:
-            # Shared dates across all features
-            # Get aggregated dates from the first feature group
-            first_key = list(x.keys())[0]
-            for key, tensor in x.items():
-                feat_agg, d_agg = self._aggregate_all(tensor, dates_meta)
-                x_agg[key] = feat_agg
-                if key == first_key:
-                    extras[self.dates_key] = d_agg
+        # Special case: just pad to max sequence length, no calendar bucketing
+        if self.freq == "pad":
+            target_len = self.sequence_length  # uses base dataset's max length
 
-        return x_agg, y, extras
+            x_padded: Dict[str, torch.Tensor] = {}
+
+            if isinstance(dates_meta, dict):
+                new_dates_dict = {}
+                for key, tensor in x.items():
+                    # tensor: (..., T)
+                    T = tensor.shape[-1]
+                    padded = self._pad_to_length(tensor, target_len)
+                    x_padded[key] = padded
+
+                    dates_for_key = dates_meta.get(key)
+                    if dates_for_key is None:
+                        raise ValueError(f"Dates for key {key} not found")
+                    # pad dates with zeros to length target_len
+                    if isinstance(dates_for_key, torch.Tensor):
+                        d = dates_for_key
+                    else:
+                        d = torch.as_tensor(dates_for_key, dtype=torch.long)
+                    if d.numel() < target_len:
+                        pad_len = target_len - d.numel()
+                        d = torch.nn.functional.pad(d, (0, pad_len))  # zeros for missing
+                    new_dates_dict[key] = d
+                extras[self.dates_key] = new_dates_dict
+            else:
+                # shared dates across all features
+                # pad dates once and reuse
+                if isinstance(dates_meta, torch.Tensor):
+                    d = dates_meta
+                else:
+                    d = torch.as_tensor(dates_meta, dtype=torch.long)
+                if d.numel() < target_len:
+                    pad_len = target_len - d.numel()
+                    d = torch.nn.functional.pad(d, (0, pad_len))
+                extras[self.dates_key] = d
+
+                for key, tensor in x.items():
+                    x_padded[key] = self._pad_to_length(tensor, target_len)
+
+            return x_padded, y, extras

@@ -67,13 +67,15 @@ from typing import Dict, Any, Tuple, Optional
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.model_selection import train_test_split
 
 from .base import BaseCropDataset
 
 
 FEATURE_GROUPINGS = {
     'sentinel2': ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'],
-    'meteo': ['avg_temp', 'day_rain', 'min_temp', 'max_temp'],
+    # 'meteo': ['avg_temp', 'day_rain', 'min_temp', 'max_temp'],
+    'meteo': ['cum_rain', 'avg_temp']
 }
 
 class YieldMappingSwitzerlandDataset(BaseCropDataset):
@@ -101,6 +103,13 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
     TRAIN_YEARS = (2017, 2018, 2019)
     VAL_YEARS = (2020,)
     TEST_YEARS = (2021,)
+
+    SPLIT_STRATEGY = "within_year" # or "by_year"
+    # config for within_year split
+    SPLIT_YEAR = 2019
+    SPLIT_SEED = 42
+    TRAIN_FRACTION = 0.8
+    VAL_FRACTION = 0.1
 
     def __init__(
         self,
@@ -159,23 +168,62 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
         self._df = df
 
         # Yearly split: filter indices by harvest_year
-        if "harvest_year" not in df.columns:
-            raise ValueError(
-                "Targets CSV must contain 'harvest_year' for train/val/test split."
-            )
         years = df["harvest_year"].to_numpy()
         split_lower = split.lower()
-        if split_lower == "train":
-            year_set = set(self.TRAIN_YEARS)
-        elif split_lower == "val":
-            year_set = set(self.VAL_YEARS)
-        elif split_lower == "test":
-            year_set = set(self.TEST_YEARS)
-        else:
-            raise ValueError(
-                f"split must be 'train', 'val', or 'test', got {split!r}"
+
+        if self.SPLIT_STRATEGY == "by_year":
+            if split_lower == "train":
+                year_set = set(self.TRAIN_YEARS)
+            elif split_lower == "val":
+                year_set = set(self.VAL_YEARS)
+            elif split_lower == "test":
+                year_set = set(self.TEST_YEARS)
+            else:
+                raise ValueError(
+                    f"split must be 'train', 'val', or 'test', got {split!r}"
+                )
+            self._indices = np.nonzero(np.isin(years, list(year_set)))[0]
+        elif self.SPLIT_STRATEGY == "within_year":
+            if split_lower not in ("train", "val", "test"):
+                raise ValueError(
+                    "within_year split_strategy only supports split='train', 'val', or 'test'"
+                )
+            mask = (years == self.SPLIT_YEAR)
+            base_idx = np.nonzero(mask)[0]
+
+            fids = df["FID"].to_numpy()
+            fid_base = fids[base_idx]
+
+            # 1) train vs temp (val+test)
+            train_idx, temp_idx = train_test_split(
+                base_idx,
+                train_size=self.TRAIN_FRACTION,
+                random_state=self.SPLIT_SEED,
+                shuffle=True,
+                stratify=fid_base,
             )
-        self._indices = np.nonzero(np.isin(years, list(year_set)))[0]
+
+            # 2) val vs test (split temp according to val_fraction)
+            # val_fraction is fraction of ALL data; convert to fraction of temp
+            val_frac_of_temp = self.VAL_FRACTION / (1.0 - self.TRAIN_FRACTION)
+
+            fid_temp = fids[temp_idx]
+            val_idx, test_idx = train_test_split(
+                temp_idx,
+                train_size=val_frac_of_temp,
+                random_state=self.SPLIT_SEED,
+                shuffle=True,
+                stratify=fid_temp,
+            )
+
+            if split_lower == "train":
+                self._indices = train_idx
+            elif split_lower == "val":
+                self._indices = val_idx
+            else:
+                self._indices = test_idx
+
+
         self._N_split = len(self._indices)
 
         # For regression, we conventionally say "1 class" so generic code works

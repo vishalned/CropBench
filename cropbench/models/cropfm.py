@@ -745,6 +745,7 @@ class CropFMBackbonePooled(nn.Module):
             x_dict = self._permute_data(x_dict) # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively
             for mod_name, data in x_dict.items():
                 data = torch.nan_to_num(data, nan=0.0)
+
                 pretrain_name = self.modality_mapping.get(mod_name, mod_name)
                 
                 # Use adapter if mismatch exists, otherwise use base tokenizer

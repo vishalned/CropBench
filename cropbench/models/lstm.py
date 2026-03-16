@@ -83,7 +83,6 @@ class LSTMBaseline(nn.Module):
         x_temporal = torch.cat(x_temporal, dim=2) # (B, T, F)
         x_static = torch.cat(x_static, dim=1) if x_static else None # (B, S)
 
-
         out, (h_n, c_n) = self.lstm(x_temporal)
         if self.pool == "last":
             if self.lstm.bidirectional:

@@ -8,7 +8,7 @@ Dataset wrapper that applies normalization in __getitem__ using stats saved to J
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 import torch
@@ -31,16 +31,17 @@ class NormalizedDataset(Dataset):
         val_ds = NormalizedDataset(val_ds, "data/train_normalizer_stats.json")
     """
 
-    def __init__(self, dataset: Dataset, stats_path: Union[str, str]):
+    def __init__(self, dataset: Dataset, stats_path: Union[str, str], scale_factor: Optional[float] = None):
         self._dataset = dataset
         self._stats = load_dataset_stats(stats_path)
         self._eps = float(self._stats.get("eps", DEFAULT_EPS))
         self._feature_axis = int(self._stats.get("feature_axis", 0))
+        self._scale_factor = scale_factor
 
-    def __len__(self) -> int:
-        return len(self._dataset)
+    def _scale(self, x: Union[torch.Tensor, np.ndarray]) -> torch.Tensor:
+        return x * self._scale_factor
 
-    def _apply(self, x: Union[torch.Tensor, np.ndarray], mean: List[float], std: List[float]) -> torch.Tensor:
+    def _zscore(self, x: Union[torch.Tensor, np.ndarray], mean: List[float], std: List[float]) -> torch.Tensor:
         mean_a = np.array(mean, dtype=np.float64)
         std_a = np.array(std, dtype=np.float64)
         is_torch = isinstance(x, torch.Tensor)
@@ -63,18 +64,25 @@ class NormalizedDataset(Dataset):
             return torch.from_numpy(out.astype(np.float32)).to(device=device, dtype=dtype)
         return torch.from_numpy(out.astype(np.float32))
 
+
+    def __len__(self) -> int:
+        return len(self._dataset)
+
+
+    def _apply(self, x: Union[torch.Tensor, np.ndarray], mean: List[float], std: List[float], scale_factor: Optional[float] = None) -> torch.Tensor:
+        if scale_factor is not None:
+            return self._scale(x)
+        return self._zscore(x, mean, std)
+        
+
     def __getitem__(self, idx: int):
         x, y, extras = self._dataset[idx]
-        if "mean" in self._stats and "std" in self._stats:
-            x_norm = self._apply(x, self._stats["mean"], self._stats["std"])
-            return x_norm, y, extras
-        # Dict case
         stats_per_key = self._stats["stats"]
         if isinstance(x, dict):
             x_norm = {}
             for k, v in x.items():
                 if k in stats_per_key:
-                    x_norm[k] = self._apply(v, stats_per_key[k]["mean"], stats_per_key[k]["std"])
+                    x_norm[k] = self._apply(v, stats_per_key[k]["mean"], stats_per_key[k]["std"], self._scale_factor)
                 else:
                     x_norm[k] = v
             return x_norm, y, extras

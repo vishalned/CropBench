@@ -30,16 +30,18 @@ EXPERIMENTS=(
     # "cybench/transformer"
     # "phenology/lstm"
     # "phenology/transformer"
-    # "yieldmapping/lstm"
-    # "yieldmapping/transformer"
+    "yieldmapping/rf"
+    "yieldmapping/lstm"
+    "yieldmapping/transformer"
+    "yieldmapping/cropfm"
     # "cybench/cropfm"
     # "breizhcrop/cropfm"
-    "phenology/cropfm"
+    # "phenology/cropfm"
 )
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running foundation-model baselines: $experiment_list"
-python -u train.py -m +experiment="$experiment_list"
+python -u train.py -m +experiment="$experiment_list" preprocessing.normalize.use_normalize=false preprocessing.temporal.use_temporal_freq=pad
 
 
 # # ####### NEURAL NETWORKS #######

@@ -15,6 +15,7 @@ preprocessing:
     use_temporal_strategy: mean
   normalize:
     use_normalize: true
+    scale_factor: 4e-4
     normalize_stats_path: null
     force_recompute: false # set to true to recompute the stats
 

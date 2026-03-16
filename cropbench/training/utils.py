@@ -13,20 +13,24 @@ def apply_preprocessing(ds: Dataset, cfg: DictConfig, split: str = "train") -> D
         logger.debug("Applying spatial flattening")
         ds = SpatialFlatteningDataset(ds)
 
+    if normalize_cfg.get("use_normalize"):
+        logger.debug("Applying normalization (stats computed pre-aggregation)")
+        if normalize_cfg.get("normalize_stats_path") is None:
+            normalize_cfg.normalize_stats_path = (
+                Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
+            )
+        # Only ever recompute stats on train split
+        if split != "train":
+            normalize_cfg.force_recompute = False
+        compute_dataset_stats(
+            ds,
+            path=str(normalize_cfg.get("normalize_stats_path")),
+            force_recompute=normalize_cfg.get("force_recompute"),
+        )
+        ds = NormalizedDataset(ds, stats_path=str(normalize_cfg.normalize_stats_path), scale_factor=normalize_cfg.get("scale_factor"))
+
+
     if temporal_cfg.get("use_temporal_freq"):
         logger.debug("Applying temporal aggregation")
         ds = TemporalAggregationDataset(ds, freq=temporal_cfg.get("use_temporal_freq"))
-
-
-    if normalize_cfg.get("use_normalize"):
-        logger.debug("Applying normalization")
-        # Logic to get/compute stats
-        # if the stats_path is not set, use the root of the dataset
-        if normalize_cfg.get("normalize_stats_path") is None:
-            normalize_cfg.normalize_stats_path = Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
-        if split != "train":
-            normalize_cfg.force_recompute = False # we don't want to recompute the stats for val and test splits
-        compute_dataset_stats(ds, path=str(normalize_cfg.get("normalize_stats_path")), force_recompute=normalize_cfg.get("force_recompute"))
-        
-        ds = NormalizedDataset(ds, stats_path=str(normalize_cfg.normalize_stats_path))
     return ds
