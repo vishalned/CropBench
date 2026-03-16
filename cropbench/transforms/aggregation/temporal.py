@@ -199,3 +199,28 @@ class TemporalAggregationDataset(Dataset):
                     x_padded[key] = self._pad_to_length(tensor, target_len)
 
             return x_padded, y, extras
+
+        else:
+            x_agg: Dict[str, torch.Tensor] = {}
+            if isinstance(dates_meta, dict):
+                new_dates_dict = {}
+                for key, tensor in x.items():
+                    dates_for_key = dates_meta.get(key)
+                    if dates_for_key is None:
+                        raise ValueError(f"Dates for key {key} not found")
+                    agg_tensor, agg_dates = self._aggregate_all(tensor, dates_for_key)
+                    x_agg[key] = agg_tensor
+                    new_dates_dict[key] = agg_dates
+                extras[self.dates_key] = new_dates_dict
+            else:
+                # shared dates across all modalities
+                # aggregate dates once (all keys share the same buckets/dates)
+                any_key = next(iter(x.keys()))
+                _, agg_dates = self._aggregate_all(x[any_key], dates_meta)
+                extras[self.dates_key] = agg_dates
+                for key, tensor in x.items():
+                    agg_tensor, _ = self._aggregate_all(tensor, dates_meta)
+                    x_agg[key] = agg_tensor
+            return x_agg, y, extras
+
+    

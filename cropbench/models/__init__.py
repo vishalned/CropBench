@@ -9,6 +9,7 @@ from .transformer import TransformerBaseline
 from .phenology_gdd import PhenologyGDDBaseline
 from .yield_trend import YieldLinearTrendBaseline
 from .cropfm import CropFMBackbonePooled
+from .presto import PrestoFineTuningModel
 
 __all__ = [
     "RandomForestBaseline",
@@ -18,4 +19,5 @@ __all__ = [
     "PhenologyGDDBaseline",
     "YieldLinearTrendBaseline",
     "CropFMBackbonePooled",
+    "PrestoFineTuningModel",
 ]

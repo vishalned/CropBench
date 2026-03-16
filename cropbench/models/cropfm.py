@@ -15,7 +15,7 @@ Usage:
         encoder_depth=8,
         encoder_num_heads=8,
     )
-    backbone.load_from_cropfm_checkpoint("path/to/cropmae_checkpoint.ckpt")
+    backbone.load_from_checkpoint("path/to/cropmae_checkpoint.ckpt")
 
     features = backbone(batch)   # (B, embedding_dim)
 """
@@ -394,7 +394,7 @@ class CropFMBackbonePooled(nn.Module):
         mlp_ratio: float = 4.0,
         max_sequence_length: int = 512,
         use_pos_embedding: bool = True,
-        # Maps {finetune_name: pretrain_name}
+        
         **kwargs: Any,
     ):
         super().__init__()
@@ -662,7 +662,7 @@ class CropFMBackbonePooled(nn.Module):
         logger.debug("=================================================\n")
 
     @torch.no_grad()
-    def load_from_cropfm_checkpoint(self, ckpt_path: str):
+    def load_from_checkpoint(self, ckpt_path: str):
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         raw_state = ckpt.get("state_dict", ckpt)
         model_state = self.state_dict()

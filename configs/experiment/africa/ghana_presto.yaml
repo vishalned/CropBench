@@ -1,0 +1,12 @@
+# @package _global_
+defaults:
+  - _base/africa
+  - override /model: presto
+  - override /trainer: lightning_fm
+  - _self_
+
+
+preprocessing:
+  temporal:
+    use_temporal_freq: monthly
+    use_temporal_strategy: mean

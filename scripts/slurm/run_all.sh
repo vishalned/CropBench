@@ -1,8 +1,8 @@
 #!/bin/bash
 
-#SBATCH --job-name=run_cropfm_baselines
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
+#SBATCH --job-name=run_presto_baselines
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
 #SBATCH --ntasks=1
 #SBATCH --mem=64G
 #SBATCH --partition=rome
@@ -30,18 +30,19 @@ EXPERIMENTS=(
     # "cybench/transformer"
     # "phenology/lstm"
     # "phenology/transformer"
-    "yieldmapping/rf"
-    "yieldmapping/lstm"
-    "yieldmapping/transformer"
-    "yieldmapping/cropfm"
-    # "cybench/cropfm"
+    # "yieldmapping/rf"
+    # "yieldmapping/lstm"
+    # "yieldmapping/transformer"
+    # "yieldmapping/cropfm"
+    "cybench/presto"
     # "breizhcrop/cropfm"
     # "phenology/cropfm"
 )
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running foundation-model baselines: $experiment_list"
-python -u train.py -m +experiment="$experiment_list" preprocessing.normalize.use_normalize=false preprocessing.temporal.use_temporal_freq=pad
+# python -u train.py -m +experiment="$experiment_list" preprocessing.normalize.use_normalize=false preprocessing.temporal.use_temporal_freq=pad
+python -u train.py -m +experiment="$experiment_list"
 
 
 # # ####### NEURAL NETWORKS #######

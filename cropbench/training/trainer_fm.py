@@ -6,7 +6,6 @@ import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
 from omegaconf import DictConfig
-
 from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
     FMLightningModule,
@@ -27,7 +26,7 @@ def train_fm(cfg: DictConfig) -> None:
     backbone = instantiate(cfg.model, num_classes=dm.num_classes)
 
     if cfg.model.pretrained_ckpt_path:
-        backbone.load_from_cropfm_checkpoint(cfg.model.pretrained_ckpt_path)
+        backbone.load_from_checkpoint(cfg.model.pretrained_ckpt_path)
 
     backbone.debug_backbone(
         cfg.model.pretrained_ckpt_path
@@ -37,6 +36,7 @@ def train_fm(cfg: DictConfig) -> None:
     task_type = str(cfg.task_type).lower()
     if task_type not in ("regression", "classification"):
         raise ValueError(f"Unsupported task_type: {task_type}")
+
 
     model = FMLightningModule(
         backbone=backbone,

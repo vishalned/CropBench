@@ -1,8 +1,8 @@
 #!/bin/bash
 
-#SBATCH --job-name=run_cropfm_baselines
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_cropfm_baselines_%j.out
+#SBATCH --job-name=run_presto_baselines
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
 #SBATCH --ntasks=1
 #SBATCH --mem=32G
 #SBATCH --partition=gpu_a100
@@ -34,7 +34,7 @@ EXPERIMENTS=(
     # "yieldmapping/lstm"
     # "yieldmapping/transformer"
     # "cybench/cropfm"
-    "breizhcrop/cropfm"
+    "breizhcrop/presto"
     # "phenology/cropfm"
 )
 

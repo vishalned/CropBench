@@ -1,0 +1,10 @@
+# @package _global_
+defaults:
+  - _base/cybench
+  - override /model: presto
+  - override /trainer: lightning_fm
+  - _self_
+
+
+trainer:
+  warmup_epochs: 0
