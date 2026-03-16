@@ -21,7 +21,11 @@ from torch.utils.data import DataLoader
 
 from cropbench.datasets import YieldMappingSwitzerlandDataset
 from cropbench.transforms import TemporalAggregationDataset
-from cropbench.transforms import compute_dataset_stats, NormalizedDataset, load_dataset_stats
+from cropbench.transforms import (
+    compute_dataset_stats,
+    NormalizedDataset,
+    load_dataset_stats,
+)
 
 
 def main():
@@ -61,13 +65,13 @@ def main():
     print(f"Test dataset size: {len(test_dataset)}")
     exit()
 
-    weekly = TemporalAggregationDataset(dataset, freq='weekly')
+    weekly = TemporalAggregationDataset(dataset, freq="weekly")
     compute_dataset_stats(weekly, "data/train_normalizer_stats.json")
     normalized = NormalizedDataset(weekly, "data/train_normalizer_stats.json")
 
     stats = load_dataset_stats("data/train_normalizer_stats.json")
     print(stats)
-    
+
     print(f"Weekly size: {len(weekly)}")
     print(f"Weekly sequence length: {weekly.sequence_length}")
     print(f"Weekly number of features: {weekly.num_features}")
@@ -104,7 +108,7 @@ def main():
         """Batch pixel-level yield mapping samples."""
         xs = torch.stack([item[0] for item in batch])  # (B, T, F)
         ys = torch.stack([item[1] for item in batch])  # (B,)
-        extras_list = [item[2] for item in batch]      # list of dicts
+        extras_list = [item[2] for item in batch]  # list of dicts
         return xs, ys, extras_list
 
     # Create a DataLoader
@@ -130,4 +134,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

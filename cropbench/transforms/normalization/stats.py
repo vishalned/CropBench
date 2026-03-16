@@ -98,7 +98,9 @@ def compute_dataset_stats(
         # arr is (F, T) or (F, 1)
         ensure_key(key, F)
         c, m, m2 = accum[key]["count"], accum[key]["mean"], accum[key]["M2"]
-        total, new_mean, new_M2 = _running_update(c, m, m2, arr.astype(np.float64), axis=1)
+        total, new_mean, new_M2 = _running_update(
+            c, m, m2, arr.astype(np.float64), axis=1
+        )
         accum[key]["count"] = total
         accum[key]["mean"] = new_mean
         accum[key]["M2"] = new_M2
@@ -152,4 +154,3 @@ def load_dataset_stats(path: Union[str, Path]) -> Dict[str, Any]:
         raise FileNotFoundError(f"Stats file not found: {path}")
     with open(path) as f:
         return json.load(f)
-

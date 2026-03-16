@@ -21,8 +21,7 @@ Usage:
 """
 
 import math
-from typing import Dict, List, Tuple, Optional, Any, Union
-from collections.abc import Mapping
+from typing import Dict, List, Optional, Any
 from loguru import logger
 
 import numpy as np
@@ -36,6 +35,7 @@ from collections import defaultdict
 # ---------------------------------------------------------------------------
 # Positional and week encodings
 # ---------------------------------------------------------------------------
+
 
 def get_sinusoid_encoding_table(
     positions: int | List[int],
@@ -82,6 +82,7 @@ def get_week_encoding_table(
 # ---------------------------------------------------------------------------
 # Tokenizer
 # ---------------------------------------------------------------------------
+
 
 class ModalityTokenizer(nn.Module):
     def __init__(self, modality_dims: Dict[str, int], embedding_dim: int):
@@ -146,6 +147,7 @@ class ModalityTokenizer(nn.Module):
 # Transformer components
 # ---------------------------------------------------------------------------
 
+
 class Mlp(nn.Module):
     def __init__(
         self,
@@ -188,7 +190,7 @@ class Attention(nn.Module):
         assert dim % num_heads == 0, "dim must be divisible by num_heads"
         self.num_heads = num_heads
         self.head_dim = dim // num_heads
-        self.scale = self.head_dim ** -0.5
+        self.scale = self.head_dim**-0.5
         self.fast_attn = hasattr(F, "scaled_dot_product_attention")
 
         self.qkv = nn.Linear(dim, dim * 3, bias=qkv_bias)
@@ -200,7 +202,7 @@ class Attention(nn.Module):
         B, N, C = x.shape
         qkv = self.qkv(x)
         qkv = qkv.reshape(B, N, 3, self.num_heads, self.head_dim)
-        qkv =         qkv.permute(2, 0, 3, 1, 4)
+        qkv = qkv.permute(2, 0, 3, 1, 4)
         q, k, v = qkv.unbind(0)
 
         if self.fast_attn:
@@ -261,6 +263,7 @@ class TransformerBlock(nn.Module):
 # ---------------------------------------------------------------------------
 # Encoder and pooled backbone
 # ---------------------------------------------------------------------------
+
 
 class Encoder(nn.Module):
     def __init__(
@@ -346,37 +349,41 @@ class Encoder(nn.Module):
             x = block(x)
         return self.norm(x)
 
+
 class TokenizerAdapter(nn.Module):
     """
-    Residual Adapter for tokenizers. 
+    Residual Adapter for tokenizers.
     Projects new input dimension to pretrained dimension and adds a learnable delta.
     """
+
     def __init__(self, in_features: int, pretrained_features: int, embedding_dim: int):
         super().__init__()
         # 1. The Bridge: Maps your new variables (e.g. 7) to pretrained ones (e.g. 8)
         self.bridge = nn.Linear(in_features, pretrained_features)
-        
+
         # 2. The Residual Adapter: Learns the "tiny change" in the data distribution
         self.adapter = nn.Sequential(
-            nn.Linear(in_features, 32),
-            nn.GELU(),
-            nn.Linear(32, embedding_dim)
+            nn.Linear(in_features, 32), nn.GELU(), nn.Linear(32, embedding_dim)
         )
-        
+
         # Initialize adapter to ZERO so we start with 100% pretrained behavior
         nn.init.zeros_(self.adapter[-1].weight)
         nn.init.zeros_(self.adapter[-1].bias)
 
-    def forward(self, x: torch.Tensor, pretrained_tokenizer_layer: nn.Module) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, pretrained_tokenizer_layer: nn.Module
+    ) -> torch.Tensor:
         # base_token uses pretrained frozen weights via the bridge
         base_token = pretrained_tokenizer_layer(self.bridge(x))
         # adapter_token adds the fine-tuning specific adjustment
         return base_token + self.adapter(x)
 
+
 class CropFMBackbonePooled(nn.Module):
     """
     Innovative CropFM Backbone with Tokenizer Adapters and Metadata Handling.
     """
+
     def __init__(
         self,
         num_classes: int,
@@ -391,35 +398,47 @@ class CropFMBackbonePooled(nn.Module):
         **kwargs: Any,
     ):
         super().__init__()
-        
+
         # 1. Parse Modality Config
         self.modalities_config = modalities_config
-        self.modality_dims = self.modalities_config['modality_dims']
+        self.modality_dims = self.modalities_config["modality_dims"]
 
-        self.modality_mapping = self.modalities_config['modality_mapping'] or {}
-        self.temporal_modalities = self.modalities_config['temporal_modalities'] or ['agera5', 'sentinel1', 'sentinel2', 'fapar']
-        
+        self.modality_mapping = self.modalities_config["modality_mapping"] or {}
+        self.temporal_modalities = self.modalities_config["temporal_modalities"] or [
+            "agera5",
+            "sentinel1",
+            "sentinel2",
+            "fapar",
+        ]
+
         # 2. Setup Tokenizer & Adapters
         # We define the tokenizers using PRETRAINED dimensions
         pretrained_dims = {
-            'sentinel2': 12, 'sentinel1': 2, 'agera5': 8, 
-            'fapar': 2, 'soil': 12, 'elevation': 2, 'encoded_coordinates': 4
+            "sentinel2": 12,
+            "sentinel1": 2,
+            "agera5": 8,
+            "fapar": 2,
+            "soil": 12,
+            "elevation": 2,
+            "encoded_coordinates": 4,
         }
-        
+
         self.tokenizers = nn.ModuleDict()
         self.adapters = nn.ModuleDict()
-        
+
         for finetune_name, in_dim in self.modality_dims.items():
             # Find which pretrained modality this maps to
             pretrain_name = self.modality_mapping.get(finetune_name, finetune_name)
             target_dim = pretrained_dims.get(pretrain_name, in_dim)
-            
+
             # The base tokenizer layer (will load weights from checkpoint)
             self.tokenizers[pretrain_name] = nn.Linear(target_dim, embedding_dim)
-            
+
             # If dimensions mismatch, create an adapter
             if in_dim != target_dim:
-                self.adapters[finetune_name] = TokenizerAdapter(in_dim, target_dim, embedding_dim)
+                self.adapters[finetune_name] = TokenizerAdapter(
+                    in_dim, target_dim, embedding_dim
+                )
                 # print(f"-> Created Adapter for {finetune_name} ({in_dim} -> {target_dim})")
 
         # 3. Encoder & Head
@@ -437,8 +456,12 @@ class CropFMBackbonePooled(nn.Module):
         self._initialize_weights()
 
     def _initialize_weights(self):
-            # Standard xavier init for new layers (adapters/head)
-            self.apply(lambda m: nn.init.xavier_uniform_(m.weight) if isinstance(m, nn.Linear) else None)
+        # Standard xavier init for new layers (adapters/head)
+        self.apply(
+            lambda m: (
+                nn.init.xavier_uniform_(m.weight) if isinstance(m, nn.Linear) else None
+            )
+        )
 
     def reinit_tokenizer(self) -> None:
         """
@@ -476,9 +499,11 @@ class CropFMBackbonePooled(nn.Module):
         # 1) Modalities + mapping + adapters
         logger.debug("[Modalities]")
         for name, dim in self.modality_dims.items():
-            pretrain = self.modality_mapping.get(name, 'None')
+            pretrain = self.modality_mapping.get(name, "None")
             has_adapter = name in self.adapters
-            logger.debug(f"  - {name:12s} -> pretrain='{pretrain:12s}', dim={dim}, adapter={has_adapter}")
+            logger.debug(
+                f"  - {name:12s} -> pretrain='{pretrain:12s}', dim={dim}, adapter={has_adapter}"
+            )
 
         # 2) Adapters
         if self.adapters:
@@ -581,13 +606,19 @@ class CropFMBackbonePooled(nn.Module):
 
             # Encoder
             enc = stats["encoder"]
-            enc_pct = 100.0 * enc["from_ckpt"] / enc["total"] if enc["total"] > 0 else 0.0
-            logger.debug(f"  Encoder: {enc['from_ckpt']:,}/{enc['total']:,} params from ckpt ({enc_pct:.1f}%)")
+            enc_pct = (
+                100.0 * enc["from_ckpt"] / enc["total"] if enc["total"] > 0 else 0.0
+            )
+            logger.debug(
+                f"  Encoder: {enc['from_ckpt']:,}/{enc['total']:,} params from ckpt ({enc_pct:.1f}%)"
+            )
 
             # Head
             hd = stats["head"]
             hd_pct = 100.0 * hd["from_ckpt"] / hd["total"] if hd["total"] > 0 else 0.0
-            logger.debug(f"  Head   : {hd['from_ckpt']:,}/{hd['total']:,} params from ckpt ({hd_pct:.1f}%)")
+            logger.debug(
+                f"  Head   : {hd['from_ckpt']:,}/{hd['total']:,} params from ckpt ({hd_pct:.1f}%)"
+            )
 
             # Tokenizers: per pretrain modality
             logger.debug("Tokenizers:")
@@ -635,16 +666,18 @@ class CropFMBackbonePooled(nn.Module):
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         raw_state = ckpt.get("state_dict", ckpt)
         model_state = self.state_dict()
-        
+
         # Remap keys (e.g., model.tokenizer.tokenizers.agera5 -> tokenizers.agera5)
         new_state = {}
         for k, v in raw_state.items():
             k = k.replace("model.", "").replace("tokenizer.", "")
             if k in model_state and v.shape == model_state[k].shape:
                 new_state[k] = v
-        
+
         self.load_state_dict(new_state, strict=False)
-        logger.debug(f"Loaded {len(new_state)} out of {len(raw_state)} tensors from {ckpt_path}")
+        logger.debug(
+            f"Loaded {len(new_state)} out of {len(raw_state)} tensors from {ckpt_path}"
+        )
 
     # freezing / unfreezing
 
@@ -699,36 +732,42 @@ class CropFMBackbonePooled(nn.Module):
             p.requires_grad = True
 
     def _build_sequence_metadata(self, data_dict, extras):
-            B = next(iter(data_dict.values())).shape[0]
-            N_total = sum([t.shape[1] for t in data_dict.values()])
-            device = next(iter(data_dict.values())).device
+        B = next(iter(data_dict.values())).shape[0]
+        N_total = sum([t.shape[1] for t in data_dict.values()])
+        device = next(iter(data_dict.values())).device
 
-            week_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
-            is_temporal = torch.zeros(B, N_total, dtype=torch.bool, device=device)
-            modality_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
+        week_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
+        is_temporal = torch.zeros(B, N_total, dtype=torch.bool, device=device)
+        modality_indices = torch.zeros(B, N_total, dtype=torch.long, device=device)
 
-            start = 0
-            for mod_name, mod_data in data_dict.items():
-                T = mod_data.shape[1]
-                end = start + T
-                
-                pretrain_name = self.modality_mapping.get(mod_name, mod_name)
-                modality_indices[:, start:end] = self.modality_to_idx.get(pretrain_name, 0)
-                
-                if mod_name in self.temporal_modalities:
-                    is_temporal[:, start:end] = True
-                    date_info = extras.get("date")
-                    if date_info is not None:
-                        dates = date_info if isinstance(date_info, torch.Tensor) else torch.as_tensor(date_info, device=device)
-                        # YYYYMMDD -> Week Approx
-                        month = (dates % 10000) // 100
-                        day = dates % 100
-                        day_of_year = (month - 1) * 30.5 + day
-                        weeks = torch.clamp((day_of_year // 7).long(), 0, 51)
-                        week_indices[:, start:end] = weeks if weeks.dim() > 1 else weeks.unsqueeze(0).expand(B, -1)
-                
-                start = end
-            return week_indices, is_temporal, modality_indices
+        start = 0
+        for mod_name, mod_data in data_dict.items():
+            T = mod_data.shape[1]
+            end = start + T
+
+            pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+            modality_indices[:, start:end] = self.modality_to_idx.get(pretrain_name, 0)
+
+            if mod_name in self.temporal_modalities:
+                is_temporal[:, start:end] = True
+                date_info = extras.get("date")
+                if date_info is not None:
+                    dates = (
+                        date_info
+                        if isinstance(date_info, torch.Tensor)
+                        else torch.as_tensor(date_info, device=device)
+                    )
+                    # YYYYMMDD -> Week Approx
+                    month = (dates % 10000) // 100
+                    day = dates % 100
+                    day_of_year = (month - 1) * 30.5 + day
+                    weeks = torch.clamp((day_of_year // 7).long(), 0, 51)
+                    week_indices[:, start:end] = (
+                        weeks if weeks.dim() > 1 else weeks.unsqueeze(0).expand(B, -1)
+                    )
+
+            start = end
+        return week_indices, is_temporal, modality_indices
 
     def _permute_data(self, x_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
         for mod_name, data in x_dict.items():
@@ -737,29 +776,39 @@ class CropFMBackbonePooled(nn.Module):
             elif data.dim() == 2:
                 x_dict[mod_name] = data.unsqueeze(1)
             else:
-                raise ValueError(f"Data must be of shape (B, F, T) or (B, F), got {data.shape}")
+                raise ValueError(
+                    f"Data must be of shape (B, F, T) or (B, F), got {data.shape}"
+                )
         return x_dict
 
-    def encode(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]) -> torch.Tensor:
-            tokens_list = []
-            x_dict = self._permute_data(x_dict) # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively
-            for mod_name, data in x_dict.items():
-                data = torch.nan_to_num(data, nan=0.0)
+    def encode(
+        self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
+    ) -> torch.Tensor:
+        tokens_list = []
+        x_dict = self._permute_data(
+            x_dict
+        )  # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively
+        for mod_name, data in x_dict.items():
+            data = torch.nan_to_num(data, nan=0.0)
 
-                pretrain_name = self.modality_mapping.get(mod_name, mod_name)
-                
-                # Use adapter if mismatch exists, otherwise use base tokenizer
-                if mod_name in self.adapters:
-                    mod_tokens = self.adapters[mod_name](data, self.tokenizers[pretrain_name])
-                else:
-                    mod_tokens = self.tokenizers[pretrain_name](data)
-                tokens_list.append(mod_tokens)
+            pretrain_name = self.modality_mapping.get(mod_name, mod_name)
 
-            tokens = torch.cat(tokens_list, dim=1)
-            week_idx, is_temp, mod_idx = self._build_sequence_metadata(x_dict, extras)
-            
-            encoded = self.encoder(tokens, week_indices=week_idx, is_temporal=is_temp, modality_indices=mod_idx)
-            return encoded.mean(dim=1)
-    
+            # Use adapter if mismatch exists, otherwise use base tokenizer
+            if mod_name in self.adapters:
+                mod_tokens = self.adapters[mod_name](
+                    data, self.tokenizers[pretrain_name]
+                )
+            else:
+                mod_tokens = self.tokenizers[pretrain_name](data)
+            tokens_list.append(mod_tokens)
+
+        tokens = torch.cat(tokens_list, dim=1)
+        week_idx, is_temp, mod_idx = self._build_sequence_metadata(x_dict, extras)
+
+        encoded = self.encoder(
+            tokens, week_indices=week_idx, is_temporal=is_temp, modality_indices=mod_idx
+        )
+        return encoded.mean(dim=1)
+
     def forward(self, x_dict, extras):
-            return self.head(self.encode(x_dict, extras))
+        return self.head(self.encode(x_dict, extras))

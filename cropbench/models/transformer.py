@@ -14,12 +14,16 @@ import torch
 import torch.nn as nn
 from loguru import logger
 
-def _sinusoidal_encoding(seq_len: int, d_model: int, device: torch.device) -> torch.Tensor:
+
+def _sinusoidal_encoding(
+    seq_len: int, d_model: int, device: torch.device
+) -> torch.Tensor:
     """(T, d_model) sinusoidal positional encoding."""
     pe = torch.zeros(seq_len, d_model, device=device)
     position = torch.arange(0, seq_len, dtype=torch.float32, device=device).unsqueeze(1)
     div_term = torch.exp(
-        torch.arange(0, d_model, 2, dtype=torch.float32, device=device) * (-math.log(10000.0) / d_model)
+        torch.arange(0, d_model, 2, dtype=torch.float32, device=device)
+        * (-math.log(10000.0) / d_model)
     )
     pe[:, 0::2] = torch.sin(position * div_term)
     pe[:, 1::2] = torch.cos(position * div_term)
@@ -65,8 +69,12 @@ class TransformerBaseline(nn.Module):
             norm_first=False,
             activation="gelu",
         )
-        self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=num_encoder_layers)
-        self.head = nn.Linear(d_model + static_size, num_classes if self._is_regression else num_classes)
+        self.transformer = nn.TransformerEncoder(
+            encoder_layer, num_layers=num_encoder_layers
+        )
+        self.head = nn.Linear(
+            d_model + static_size, num_classes if self._is_regression else num_classes
+        )
 
         self._pe: Optional[torch.Tensor] = None
         logger.debug(
@@ -97,7 +105,7 @@ class TransformerBaseline(nn.Module):
         x_dict: Dict[str, torch.Tensor]
         extras: Dict[str, Any]
         """
-        # now we apply model specific concatenation of features. 
+        # now we apply model specific concatenation of features.
         # for this naive transformer, we concatenate temporal features to one tensor
         # and static features to another tensor
 
@@ -109,8 +117,8 @@ class TransformerBaseline(nn.Module):
             elif key in modality_roles["static"]:
                 x_static.append(value)
 
-        x_temporal = torch.cat(x_temporal, dim=2) # (B, T, F)
-        x_static = torch.cat(x_static, dim=1) if x_static else None # (B, S)
+        x_temporal = torch.cat(x_temporal, dim=2)  # (B, T, F)
+        x_static = torch.cat(x_static, dim=1) if x_static else None  # (B, S)
 
         B, T, F = x_temporal.shape
         device = x_temporal.device

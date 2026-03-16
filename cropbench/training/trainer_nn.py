@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from sys import stdout
 
 import pytorch_lightning as pl
 import torch
 from loguru import logger
 from hydra.utils import instantiate
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig
 
 from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
@@ -17,7 +16,9 @@ from typing import Dict, List
 from pytorch_lightning.callbacks import RichModelSummary
 
 
-def _infer_input_size(sample: Dict[str, torch.Tensor], modality_roles: Dict[str, List[str]]) -> int:
+def _infer_input_size(
+    sample: Dict[str, torch.Tensor], modality_roles: Dict[str, List[str]]
+) -> int:
     """
     Infer the input size for the model based on the sample and modality roles.
 
@@ -32,6 +33,7 @@ def _infer_input_size(sample: Dict[str, torch.Tensor], modality_roles: Dict[str,
         elif key in modality_roles["static"]:
             static_features.append(value.shape[0])
     return sum(temporal_features), sum(static_features)
+
 
 def train_nn(cfg: DictConfig) -> None:
     """

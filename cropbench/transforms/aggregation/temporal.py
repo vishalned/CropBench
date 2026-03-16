@@ -3,6 +3,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+
 class TemporalAggregationDataset(Dataset):
     """
     Temporal aggregation wrapper that maps source sequences to fixed calendar buckets.
@@ -34,12 +35,18 @@ class TemporalAggregationDataset(Dataset):
     @property
     def sequence_length(self) -> int:
         match self.freq:
-            case "daily": return 365
-            case "weekly": return 52
-            case "biweekly": return 26
-            case "monthly": return 12
-            case "dekad": return 36
-            case _: return self._dataset.sequence_length
+            case "daily":
+                return 365
+            case "weekly":
+                return 52
+            case "biweekly":
+                return 26
+            case "monthly":
+                return 12
+            case "dekad":
+                return 36
+            case _:
+                return self._dataset.sequence_length
 
     def _to_numpy_dates(self, dates: Any) -> np.ndarray:
         if isinstance(dates, torch.Tensor):
@@ -71,9 +78,12 @@ class TemporalAggregationDataset(Dataset):
             return bucket_indices, 12
 
         # Compute DOY for calendar-based frequencies
-        date_strs = [f"{int(y):04d}-{int(m):02d}-{int(d):02d}" for y, m, d in zip(years, months, days)]
+        date_strs = [
+            f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+            for y, m, d in zip(years, months, days)
+        ]
         dates_array = np.array(date_strs, dtype="datetime64[D]")
-        
+
         # We assume the year of the first date in the sequence is the reference
         year0 = int(str(dates_array[0])[:4])
         year_start = np.datetime64(f"{year0:04d}-01-01")
@@ -91,10 +101,14 @@ class TemporalAggregationDataset(Dataset):
             case _:
                 return np.zeros_like(day_of_year, dtype=np.int64), 1
 
-        bucket_indices = (day_of_year // divisor).clip(0, num_buckets - 1).astype(np.int64)
+        bucket_indices = (
+            (day_of_year // divisor).clip(0, num_buckets - 1).astype(np.int64)
+        )
         return bucket_indices, num_buckets
 
-    def _aggregate_all(self, series: torch.Tensor, dates_raw: Any) -> Tuple[torch.Tensor, torch.Tensor]:
+    def _aggregate_all(
+        self, series: torch.Tensor, dates_raw: Any
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Maps (..., T) features and (T,) dates into (..., num_buckets) and (num_buckets,).
         """
@@ -106,9 +120,13 @@ class TemporalAggregationDataset(Dataset):
         series_flat = series.reshape(-1, T)
         N = series_flat.shape[0]
 
-        out_flat = torch.zeros((N, num_buckets), dtype=series.dtype, device=series.device)
-        counts_flat = torch.zeros((N, num_buckets), dtype=torch.long, device=series.device)
-        
+        out_flat = torch.zeros(
+            (N, num_buckets), dtype=series.dtype, device=series.device
+        )
+        counts_flat = torch.zeros(
+            (N, num_buckets), dtype=torch.long, device=series.device
+        )
+
         # 2. Map Dates
         # We'll store representative dates for each bucket
         agg_dates = np.zeros(num_buckets, dtype=np.int64)
@@ -118,7 +136,7 @@ class TemporalAggregationDataset(Dataset):
             b_int = int(b)
             out_flat[:, b_int] += series_flat[:, t]
             counts_flat[:, b_int] += 1
-            
+
             if not dates_filled[b_int]:
                 agg_dates[b_int] = dates_np[t]
                 dates_filled[b_int] = True
@@ -126,40 +144,11 @@ class TemporalAggregationDataset(Dataset):
         # Mean aggregation: only divide where we have data
         mask = counts_flat > 0
         out_flat[mask] = out_flat[mask] / counts_flat[mask].to(series.dtype)
-        
+
         final_series = out_flat.reshape(*prefix_dims, num_buckets)
         final_dates = torch.from_numpy(agg_dates).long()
 
         return final_series, final_dates
-
-    # def __getitem__(self, idx: int):
-    #     x, y, extras = self._dataset[idx]
-    #     dates_meta = extras[self.dates_key]
-
-    #     x_agg: Dict[str, torch.Tensor] = {}
-        
-    #     if isinstance(dates_meta, dict):
-    #         new_dates_dict = {}
-    #         for key, tensor in x.items():
-    #             dates_for_key = dates_meta.get(key)
-    #             if dates_for_key is None:
-    #                 raise ValueError(f"Dates for key {key} not found")
-                
-    #             feat_agg, d_agg = self._aggregate_all(tensor, dates_for_key)
-    #             x_agg[key] = feat_agg
-    #             new_dates_dict[key] = d_agg
-    #         extras[self.dates_key] = new_dates_dict
-    #     else:
-    #         # Shared dates across all features
-    #         # Get aggregated dates from the first feature group
-    #         first_key = list(x.keys())[0]
-    #         for key, tensor in x.items():
-    #             feat_agg, d_agg = self._aggregate_all(tensor, dates_meta)
-    #             x_agg[key] = feat_agg
-    #             if key == first_key:
-    #                 extras[self.dates_key] = d_agg
-
-    #     return x_agg, y, extras
 
     def __getitem__(self, idx: int):
         x, y, extras = self._dataset[idx]
@@ -175,7 +164,7 @@ class TemporalAggregationDataset(Dataset):
                 new_dates_dict = {}
                 for key, tensor in x.items():
                     # tensor: (..., T)
-                    T = tensor.shape[-1]
+                    # T = tensor.shape[-1]
                     padded = self._pad_to_length(tensor, target_len)
                     x_padded[key] = padded
 
@@ -189,7 +178,9 @@ class TemporalAggregationDataset(Dataset):
                         d = torch.as_tensor(dates_for_key, dtype=torch.long)
                     if d.numel() < target_len:
                         pad_len = target_len - d.numel()
-                        d = torch.nn.functional.pad(d, (0, pad_len))  # zeros for missing
+                        d = torch.nn.functional.pad(
+                            d, (0, pad_len)
+                        )  # zeros for missing
                     new_dates_dict[key] = d
                 extras[self.dates_key] = new_dates_dict
             else:

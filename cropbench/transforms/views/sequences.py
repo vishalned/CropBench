@@ -15,7 +15,9 @@ def collect_sequences(ds: Dataset) -> Tuple[np.ndarray, np.ndarray]:
     return np.array(X_list), np.array(y_list)
 
 
-def collect_years_and_targets(ds: Dataset, year_key: str = "year") -> Tuple[np.ndarray, np.ndarray]:
+def collect_years_and_targets(
+    ds: Dataset, year_key: str = "year"
+) -> Tuple[np.ndarray, np.ndarray]:
     """
     Helper for year-trend baselines that fit y ≈ a + b * year.
 

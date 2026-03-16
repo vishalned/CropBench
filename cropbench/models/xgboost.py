@@ -99,4 +99,3 @@ class XGBoostBaseline:
         logger.debug("XGBoostBaseline.predict called with X.shape={}", X.shape)
         X_flat = X.reshape(X.shape[0], -1) if X.ndim > 1 else X.reshape(1, -1)
         return self._model.predict(X_flat)
-

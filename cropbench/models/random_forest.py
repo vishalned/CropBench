@@ -13,7 +13,6 @@ import numpy as np
 from loguru import logger
 
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.base import BaseEstimator
 
 
 class RandomForestBaseline:

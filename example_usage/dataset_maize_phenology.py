@@ -56,8 +56,7 @@ def main():
     print(f"Val size: {len(val_dataset)}")
     print(f"Test size: {len(test_dataset)}")
 
-    
-    weekly = TemporalAggregationDataset(dataset, freq='weekly')
+    weekly = TemporalAggregationDataset(dataset, freq="weekly")
 
     print(f"Dataset size (N): {len(dataset)}")
     print(f"Sequence length (T): {dataset.sequence_length}")
@@ -89,7 +88,7 @@ def main():
         """Batch time-series phenology samples."""
         xs = torch.stack([item[0] for item in batch])  # (B, T, F)
         ys = torch.stack([item[1] for item in batch])  # (B,)
-        extras_list = [item[2] for item in batch]      # list of dicts
+        extras_list = [item[2] for item in batch]  # list of dicts
         return xs, ys, extras_list
 
     # Create a DataLoader
@@ -117,4 +116,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

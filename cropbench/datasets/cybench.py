@@ -5,7 +5,6 @@ Simplified wrapper for CY-Bench crop yield forecasting dataset.
 Reimplemented to minimize dependencies on cybench packages.
 """
 
-import os
 from pathlib import Path
 from typing import Tuple, Dict, Any, List, Optional
 
@@ -70,30 +69,32 @@ TIME_SERIES_AGGREGATIONS = {
 KEY_COMBINED_TS = "combined_ts"
 
 
-def align_inputs_and_labels(df_y: pd.DataFrame, dfs_x: Dict[str, pd.DataFrame]) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
+def align_inputs_and_labels(
+    df_y: pd.DataFrame, dfs_x: Dict[str, pd.DataFrame]
+) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
     """
     Align inputs and labels to have common indices (KEY_LOC, KEY_YEAR).
-    
+
     This ensures that every sample in df_y will have corresponding data in all input dataframes.
     Filters df_y to only include (location, year) pairs that exist in ALL input dataframes.
-    
+
     Args:
         df_y: Target/label DataFrame with index (KEY_LOC, KEY_YEAR)
         dfs_x: Dictionary of input DataFrames (can have 1, 2, or 3 level indices)
             1 level is : adm_id
             2 level is : adm_id, year
             3 level is : adm_id, year, date
-    
+
     Returns:
         Tuple of (filtered df_y, filtered dfs_x)
     """
     # Start with all (location, year) pairs from labels
-    index_y_selection = set(df_y.index.values) # adm_id, harvest_year pairs
+    index_y_selection = set(df_y.index.values)  # adm_id, harvest_year pairs
 
     # Filter to only keep (location, year) pairs that exist in ALL input dataframes
     for df_x in dfs_x.values():
-        index_names = df_x.index.names 
-        
+        index_names = df_x.index.names
+
         if len(index_names) == 1:
             # Static data: check if location exists
             index_y_selection = {
@@ -106,21 +107,22 @@ def align_inputs_and_labels(df_y: pd.DataFrame, dfs_x: Dict[str, pd.DataFrame]) 
             index_y_selection = index_y_selection.intersection(set(df_x.index.values))
         elif len(index_names) == 3:
             # Temporal data: check if (location, year) exists (ignore date level)
-            temporal_indices = set([(loc_id, year) for loc_id, year, _ in df_x.index.values])
+            temporal_indices = set(
+                [(loc_id, year) for loc_id, year, _ in df_x.index.values]
+            )
             index_y_selection = index_y_selection.intersection(temporal_indices)
-    
+
     df_y = df_y.loc[list(index_y_selection)]
-    
-    
+
     # Filter input data to only include relevant locations and years
     index_y_locations = set([loc_id for loc_id, _ in index_y_selection])
     index_y_years = set([year for _, year in index_y_selection])
-    
+
     for x in dfs_x:
         df_x = dfs_x[x]
-            
+
         index_names = df_x.index.names
-                
+
         if len(index_names) == 1:
             # Static data: filter by locations
             df_x = df_x.loc[list(index_y_locations)]
@@ -136,9 +138,9 @@ def align_inputs_and_labels(df_y: pd.DataFrame, dfs_x: Dict[str, pd.DataFrame]) 
                 & (df_x[KEY_LOC].isin(index_y_locations))
             ]
             df_x = df_x.set_index(index_names)
-        
+
         dfs_x[x] = df_x
-    
+
     return df_y, dfs_x
 
 
@@ -218,6 +220,7 @@ def compute_crop_season_window(
 
     return df
 
+
 def interpolate_time_series_data(
     dfs: List[pd.DataFrame], df_crop_season: pd.DataFrame, max_season_window_length: int
 ) -> pd.DataFrame:
@@ -253,7 +256,9 @@ def interpolate_time_series_data(
     return df_ts
 
 
-def aggregate_time_series_data(df_ts: pd.DataFrame, aggregate_time_series_to: str) -> pd.DataFrame:
+def aggregate_time_series_data(
+    df_ts: pd.DataFrame, aggregate_time_series_to: str
+) -> pd.DataFrame:
     """
     Aggregate time series data to the specified resolution.
 
@@ -297,7 +302,9 @@ def aggregate_time_series_data(df_ts: pd.DataFrame, aggregate_time_series_to: st
     return df_ts
 
 
-def trim_time_series_data(sample: Dict[str, np.ndarray], num_time_steps: int, time_series_keys: List[str]) -> Dict[str, np.ndarray]:
+def trim_time_series_data(
+    sample: Dict[str, np.ndarray], num_time_steps: int, time_series_keys: List[str]
+) -> Dict[str, np.ndarray]:
     """
     Trim or left-pad time series to the provided number of time steps.
 
@@ -319,13 +326,79 @@ def trim_time_series_data(sample: Dict[str, np.ndarray], num_time_steps: int, ti
 # Supported crops and countries (from CY-Bench)
 DATASETS = {
     "maize": [
-        "AO", "AR", "AT", "BE", "BF", "BG", "BR", "CN", "CZ", "DE", "DK", "EE", "EL", "ES",
-        "ET", "FI", "FR", "HR", "HU", "IE", "IN", "IT", "LS", "LT", "LV", "MG", "ML", "MW",
-        "MX", "MZ", "NE", "NL", "PL", "PT", "RO", "SE", "SK", "SN", "TD", "US", "ZA", "ZM",
+        "AO",
+        "AR",
+        "AT",
+        "BE",
+        "BF",
+        "BG",
+        "BR",
+        "CN",
+        "CZ",
+        "DE",
+        "DK",
+        "EE",
+        "EL",
+        "ES",
+        "ET",
+        "FI",
+        "FR",
+        "HR",
+        "HU",
+        "IE",
+        "IN",
+        "IT",
+        "LS",
+        "LT",
+        "LV",
+        "MG",
+        "ML",
+        "MW",
+        "MX",
+        "MZ",
+        "NE",
+        "NL",
+        "PL",
+        "PT",
+        "RO",
+        "SE",
+        "SK",
+        "SN",
+        "TD",
+        "US",
+        "ZA",
+        "ZM",
     ],
     "wheat": [
-        "AR", "AT", "AU", "BE", "BG", "BR", "CN", "CZ", "DE", "DK", "EE", "EL", "ES", "FI",
-        "FR", "HR", "HU", "IE", "IN", "IT", "LT", "LV", "NL", "PL", "PT", "RO", "SE", "SK", "US",
+        "AR",
+        "AT",
+        "AU",
+        "BE",
+        "BG",
+        "BR",
+        "CN",
+        "CZ",
+        "DE",
+        "DK",
+        "EE",
+        "EL",
+        "ES",
+        "FI",
+        "FR",
+        "HR",
+        "HU",
+        "IE",
+        "IN",
+        "IT",
+        "LT",
+        "LV",
+        "NL",
+        "PL",
+        "PT",
+        "RO",
+        "SE",
+        "SK",
+        "US",
     ],
 }
 
@@ -333,12 +406,12 @@ DATASETS = {
 class CYBenchYieldDataset(BaseCropDataset):
     """
     CY-Bench Crop Yield Forecasting Dataset.
-    
+
     Simplified implementation that reads CY-Bench data directly from CSV files
     without heavy dependencies on the original cybench package.
-    
+
     Dataset naming convention: "maize_DE" or "wheat_FR" for single country.
-    
+
     Returns:
         __getitem__ returns (x_dict, y_scalar, extras_dict) where:
         - x_dict: Dictionary with feature tensors:
@@ -346,7 +419,7 @@ class CYBenchYieldDataset(BaseCropDataset):
             * Temporal features (1D array tensors): 'tmin', 'tmax', 'tavg', 'prec', 'cwb', 'rad', 'fpar', 'ndvi', 'ssm'
         - y_scalar: Yield target as scalar tensor (float32)
         - extras_dict: Dictionary with 'location_id', 'year', 'crop', 'countries'
-    
+
     Args:
         dataset_name: Dataset name in format "crop_COUNTRY" (e.g., "maize_DE", "wheat_FR")
         root_dir: Root directory containing CY-Bench data (required)
@@ -360,27 +433,27 @@ class CYBenchYieldDataset(BaseCropDataset):
             max_season_window_length: int, default None
             trim_to_365: bool, default True
     """
-    
-    CROPS = ['maize', 'wheat']
-    
+
+    CROPS = ["maize", "wheat"]
+
     def __init__(
         self,
         dataset_name: str,
         root_dir: str,
-        split: str = 'train',
+        split: str = "train",
         train_years: Optional[List[int]] = None,
         val_years: Optional[List[int]] = None,
         test_years: Optional[List[int]] = None,
         preprocess: Optional[Dict[str, Any]] = None,
     ):
         self.root_dir = Path(root_dir)
-        
+
         if not self.root_dir.exists():
             raise ValueError(f"Data directory not found: {root_dir}")
-        
+
         # Parse dataset name (e.g., "maize_DE")
-        self.crop = dataset_name.split('_')[0]
-        self.country = dataset_name.split('_')[1] # single country only
+        self.crop = dataset_name.split("_")[0]
+        self.country = dataset_name.split("_")[1]  # single country only
 
         if self.crop not in DATASETS:
             raise ValueError(
@@ -398,11 +471,10 @@ class CYBenchYieldDataset(BaseCropDataset):
         # location is a dataframe with columns: adm_id, latitude, longitude
         # cropseason is a dataframe with columns: adm_id, year, sos_date, eos_date, cutoff_date, season_window_length
         self._df_y, self._dfs_x = self._load_data()
-        
+
         # Align inputs and labels FIRST (like CY-Bench does)
         # This ensures all samples have data in all dataframes
         self._df_y, self._dfs_x = align_inputs_and_labels(self._df_y, self._dfs_x)
-
 
         # Cache a global season-window length across all years BEFORE splitting.
         # This mirrors CY-Bench's Dataset.max_season_window_length and ensures that
@@ -410,49 +482,55 @@ class CYBenchYieldDataset(BaseCropDataset):
         # consistent maximum window length across train/val/test splits.
         self._global_max_season_window_length: Optional[int] = None
         if KEY_CROP_SEASON in self._dfs_x:
-            season_lengths_all = self._dfs_x[KEY_CROP_SEASON]["season_window_length"].astype(int)
-            self._global_max_season_window_length = int(season_lengths_all.max()) 
+            season_lengths_all = self._dfs_x[KEY_CROP_SEASON][
+                "season_window_length"
+            ].astype(int)
+            self._global_max_season_window_length = int(season_lengths_all.max())
 
         # Handle splits AFTER alignment (like CY-Bench's split_on_years)
         self.split = split
-        
+
         # Get available years from aligned data
         all_years = sorted(list(set(self._df_y.index.get_level_values(KEY_YEAR))))
-        
+
         # Set default splits if not provided (roughly 60/20/20)
         if train_years is None or val_years is None or test_years is None:
             n_years = len(all_years)
             n_train = int(n_years * 0.6)
             n_val = int(n_years * 0.2)
-            
+
             train_years = all_years[:n_train]
-            val_years = all_years[n_train:n_train + n_val]
-            test_years = all_years[n_train + n_val:]
-        
+            val_years = all_years[n_train : n_train + n_val]
+            test_years = all_years[n_train + n_val :]
+
         self.train_years = train_years
         self.val_years = val_years
         self.test_years = test_years
-        
+
         # Filter by split years (like CY-Bench's split_on_years)
-        if split == 'train':
+        if split == "train":
             split_years = train_years
-        elif split == 'val':
+        elif split == "val":
             split_years = val_years
-        elif split == 'test':
+        elif split == "test":
             split_years = test_years
         else:
-            raise ValueError(f"Unknown split: {split}. Must be 'train', 'val', or 'test'")
-        
+            raise ValueError(
+                f"Unknown split: {split}. Must be 'train', 'val', or 'test'"
+            )
+
         # Filter dataframe by years (similar to _split_df_on_index)
-        self._df_y = self._df_y[self._df_y.index.get_level_values(KEY_YEAR).isin(split_years)]
-        
+        self._df_y = self._df_y[
+            self._df_y.index.get_level_values(KEY_YEAR).isin(split_years)
+        ]
+
         # Also filter input dataframes by years (for dataframes with year in index)
         for x in self._dfs_x:
             df_x = self._dfs_x[x]
             index_names = df_x.index.names
             if index_names is None:
                 continue
-            
+
             n_levels = len(index_names)
             if n_levels >= 2:  # Has year level
                 # Filter by years
@@ -464,7 +542,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                     df_x = df_x[df_x.index.get_level_values(KEY_YEAR).isin(split_years)]
                 self._dfs_x[x] = df_x
             # For n_levels == 1 (static data), keep as is (no year filtering needed)
-        
+
         # Cache / preprocessing properties
         self._sequence_length = None
         self._num_features = None
@@ -472,7 +550,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         self._max_season_window_length: Optional[int] = None
         self._aggregate_time_series_to: Optional[str] = None
 
-        #CY-Bench style preprocessing based on config
+        # CY-Bench style preprocessing based on config
         if preprocess and preprocess.get("enabled", False):
             self.preprocess_raw_data(
                 aggregate_time_series_to=preprocess.get(
@@ -481,13 +559,13 @@ class CYBenchYieldDataset(BaseCropDataset):
                 max_season_window_length=preprocess.get("max_season_window_length"),
                 trim_to_365=preprocess.get("trim_to_365", True),
             )
-    
+
     def _load_data(self) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
         """Load data from CSV files."""
         df_y = pd.DataFrame()
         dfs_x = {}
         df_crop_cal = None
-        
+
         # Check if cybench-data subdirectory exists
         cybench_data_dir = self.root_dir / "cybench-data"
         if cybench_data_dir.exists():
@@ -495,7 +573,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         else:
             # Fallback to root_dir directly
             base_data_dir = self.root_dir
-        
+
         path_data_cn = base_data_dir / self.crop / self.country
 
         if not path_data_cn.exists():
@@ -537,10 +615,14 @@ class CYBenchYieldDataset(BaseCropDataset):
 
                 # Check if required columns exist
                 if KEY_LOC not in df_ts.columns:
-                    print(f"Warning: Column '{KEY_LOC}' not found in {ts_file.name}, skipping...")
+                    print(
+                        f"Warning: Column '{KEY_LOC}' not found in {ts_file.name}, skipping..."
+                    )
                     continue
                 if "date" not in df_ts.columns:
-                    print(f"Warning: Column 'date' not found in {ts_file.name}, skipping...")
+                    print(
+                        f"Warning: Column 'date' not found in {ts_file.name}, skipping..."
+                    )
                     continue
 
                 df_ts["date"] = pd.to_datetime(df_ts["date"], format="%Y%m%d")
@@ -548,7 +630,9 @@ class CYBenchYieldDataset(BaseCropDataset):
 
                 # Set index - only include columns that exist
                 index_cols = [KEY_LOC, KEY_YEAR, "date"]
-                available_cols = [col for col in index_cols + ts_cols if col in df_ts.columns]
+                available_cols = [
+                    col for col in index_cols + ts_cols if col in df_ts.columns
+                ]
                 df_ts = df_ts[available_cols]
                 df_ts.set_index(index_cols, inplace=True)
 
@@ -615,7 +699,10 @@ class CYBenchYieldDataset(BaseCropDataset):
             )
 
         df_crop_season = self._dfs_x[KEY_CROP_SEASON].copy()
-        if "season_window_length" not in df_crop_season.columns or "cutoff_date" not in df_crop_season.columns:
+        if (
+            "season_window_length" not in df_crop_season.columns
+            or "cutoff_date" not in df_crop_season.columns
+        ):
             raise ValueError(
                 "Crop season dataframe must contain 'season_window_length' and 'cutoff_date' columns."
             )
@@ -697,11 +784,11 @@ class CYBenchYieldDataset(BaseCropDataset):
         self._feature_names = None
 
         return self
-    
+
     def __len__(self) -> int:
         """Return the number of samples in the dataset."""
         return len(self._df_y)
-    
+
     def _convert_dates_to_int(self, dates: Any) -> torch.Tensor:
         """
         Convert a 1D array-like of dates to int64 YYYYMMDD values.
@@ -714,13 +801,17 @@ class CYBenchYieldDataset(BaseCropDataset):
         """
         dates_np = np.asarray(dates).astype("datetime64[D]")
         date_strs = dates_np.astype(str)
-        yyyymmdd = np.array([int(s.replace("-", "")) for s in date_strs], dtype=np.int64)
+        yyyymmdd = np.array(
+            [int(s.replace("-", "")) for s in date_strs], dtype=np.int64
+        )
         return torch.from_numpy(yyyymmdd)
-    
-    def __getitem__(self, idx: int) -> Tuple[Dict[str, Any], torch.Tensor, Dict[str, Any]]:
+
+    def __getitem__(
+        self, idx: int
+    ) -> Tuple[Dict[str, Any], torch.Tensor, Dict[str, Any]]:
         """
         Get a single sample from the dataset.
-        
+
         Returns:
             X: Dictionary with feature tensors:
                 * meteo: torch.Tensor of shape (F, T) - fixed-length time series (tmin, tmax, tavg, prec, cwb, rad)
@@ -741,22 +832,22 @@ class CYBenchYieldDataset(BaseCropDataset):
         """
         # Get sample index
         loc_id, year = self._df_y.index[idx]
-        
+
         # Ensure year is an integer (pandas might return numpy int64)
-        if hasattr(year, 'item'):
+        if hasattr(year, "item"):
             year = year.item()
         year = int(year)
-        
+
         # Start with metadata
         sample = {
             KEY_LOC: loc_id,
             KEY_YEAR: year,
             KEY_TARGET: float(self._df_y.loc[(loc_id, year), KEY_TARGET]),
-            'crop': self.crop,
-            'country': self.country,
+            "crop": self.crop,
+            "country": self.country,
             KEY_DATES: {},
         }
-        
+
         # Extract features (following CY-Bench's _get_feature_data approach)
         for x in self._dfs_x:
             df = self._dfs_x[x]
@@ -851,8 +942,10 @@ class CYBenchYieldDataset(BaseCropDataset):
                     for col in df_loc.columns:
                         sample[col] = df_loc[col].values
                         # Store dates for this feature
-                        sample[KEY_DATES][col] = self._convert_dates_to_int(df_loc.index.values)
-        
+                        sample[KEY_DATES][col] = self._convert_dates_to_int(
+                            df_loc.index.values
+                        )
+
         # Convert to tuple format for BaseCropDataset compatibility
         # Extract target and core metadata
         y = torch.tensor(sample[KEY_TARGET], dtype=torch.float32)
@@ -892,19 +985,21 @@ class CYBenchYieldDataset(BaseCropDataset):
 
         x_grouped = {
             key: torch.stack(
-                [torch.as_tensor(x_dict[feature_name], dtype=torch.float32)
-                for feature_name in features]
+                [
+                    torch.as_tensor(x_dict[feature_name], dtype=torch.float32)
+                    for feature_name in features
+                ]
             )
             for key, features in FEATURE_GROUPINGS.items()
         }
 
         return x_grouped, y, extras
-    
+
     @property
     def num_classes(self) -> int:
         """Return the number of classes (1 for regression)."""
         return 1
-    
+
     @property
     def sequence_length(self) -> int:
         """Return the maximum sequence length of temporal features."""
@@ -914,11 +1009,17 @@ class CYBenchYieldDataset(BaseCropDataset):
             # Find maximum length among temporal features (tensors)
             max_len = 0
             for key, value in x_dict.items():
-                if isinstance(value, torch.Tensor) and value.dim() == 1 and len(value) > max_len:
+                if (
+                    isinstance(value, torch.Tensor)
+                    and value.dim() == 1
+                    and len(value) > max_len
+                ):
                     max_len = len(value)
-            self._sequence_length = max_len if max_len > 0 else 365  # Default to 365 if no temporal features
+            self._sequence_length = (
+                max_len if max_len > 0 else 365
+            )  # Default to 365 if no temporal features
         return self._sequence_length
-    
+
     @property
     def num_features(self) -> int:
         """Return the total number of features (static + temporal)."""
@@ -927,14 +1028,14 @@ class CYBenchYieldDataset(BaseCropDataset):
             x_dict, y, extras = self[0]
             self._num_features = len(x_dict)
         return self._num_features
-    
-    def get_split(self, split: str) -> 'CYBenchYieldDataset':
+
+    def get_split(self, split: str) -> "CYBenchYieldDataset":
         """
         Get a specific dataset split.
-        
+
         Args:
             split: One of 'train', 'val', 'test'
-            
+
         Returns:
             New CYBenchYieldDataset instance for the requested split
         """
@@ -944,5 +1045,5 @@ class CYBenchYieldDataset(BaseCropDataset):
             split=split,
             train_years=self.train_years,
             val_years=self.val_years,
-            test_years=self.test_years
+            test_years=self.test_years,
         )

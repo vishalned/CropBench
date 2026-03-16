@@ -48,7 +48,9 @@ class LSTMBaseline(nn.Module):
             bidirectional=bidirectional,
         )
         d = hidden_size * 2 if bidirectional else hidden_size
-        self.head = nn.Linear(d + static_size, num_classes if self._is_regression else num_classes)
+        self.head = nn.Linear(
+            d + static_size, num_classes if self._is_regression else num_classes
+        )
         logger.debug(
             "Initialized LSTMBaseline(input_size={}, hidden_size={}, num_layers={}, "
             "bidirectional={}, pool={}, static_size={}, num_classes={})",
@@ -80,8 +82,8 @@ class LSTMBaseline(nn.Module):
             elif key in modality_roles["static"]:
                 x_static.append(value)
 
-        x_temporal = torch.cat(x_temporal, dim=2) # (B, T, F)
-        x_static = torch.cat(x_static, dim=1) if x_static else None # (B, S)
+        x_temporal = torch.cat(x_temporal, dim=2)  # (B, T, F)
+        x_static = torch.cat(x_static, dim=1) if x_static else None  # (B, S)
 
         out, (h_n, c_n) = self.lstm(x_temporal)
         if self.pool == "last":

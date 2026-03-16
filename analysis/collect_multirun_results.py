@@ -59,9 +59,9 @@ def main() -> None:
     rows: List[Dict[str, Any]] = []
     for entry in selected:
         run_id = entry["run_id"]  # e.g. "multirun/2026-03-05/20-35-00"
-        key = entry.get("key")
-        tags = entry.get("tags", [])
-        note = entry.get("note", "")
+        # key = entry.get("key")
+        # tags = entry.get("tags", [])
+        # note = entry.get("note", "")
 
         root = Path(run_id)
 

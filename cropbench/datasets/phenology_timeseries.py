@@ -40,9 +40,11 @@ import torch
 from .base import BaseCropDataset
 
 from loguru import logger
+
 FEATURE_GROUPINGS = {
-    'meteo': ['temperature_2m', 'daylight_duration'],
+    "meteo": ["temperature_2m", "daylight_duration"],
 }
+
 
 class PhenologyTimeSeriesDataset(BaseCropDataset):
     """
@@ -88,7 +90,9 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         if not meteo_npz_path.is_file():
             raise FileNotFoundError(f"Meteo npz file not found: {meteo_npz_path}")
         if not phenology_csv_path.is_file():
-            raise FileNotFoundError(f"Phenology csv file not found: {phenology_csv_path}")
+            raise FileNotFoundError(
+                f"Phenology csv file not found: {phenology_csv_path}"
+            )
 
         # allow_pickle=True is needed because metadata arrays (e.g. crop_name)
         # may be stored as object/string arrays in the .npz file.
@@ -99,7 +103,7 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         # We calculate NaNs across the entire sequence for each sample
         nans_per_sample = np.array([np.isnan(s).sum() for s in X_raw])
         valid_mask = nans_per_sample < 1
-        
+
         # Log the filtering results
         n_dropped = len(X_raw) - valid_mask.sum()
         logger.debug(f"Dropped {n_dropped} samples with > {1} NaNs.")
@@ -108,17 +112,23 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         self._X = X_raw[valid_mask]
         self._dates = npz["dates"][valid_mask]
         self._df = df_raw.iloc[np.where(valid_mask)[0]].reset_index(drop=True)
-        
+
         # Filter metadata arrays in the npz
         self._npz_metadata = {
-            k: v[valid_mask] if (isinstance(v, np.ndarray) and len(v) == len(X_raw)) else v 
-            for k, v in npz.items() if k not in ["X", "dates"]
+            k: (
+                v[valid_mask]
+                if (isinstance(v, np.ndarray) and len(v) == len(X_raw))
+                else v
+            )
+            for k, v in npz.items()
+            if k not in ["X", "dates"]
         }
-
 
         self._N = len(self._X)  # number of samples
         self._F = self._X[0].shape[1]  # number of features
-        self._y = torch.as_tensor(self._df[self._target_column].to_numpy(), dtype=torch.float32)
+        self._y = torch.as_tensor(
+            self._df[self._target_column].to_numpy(), dtype=torch.float32
+        )
 
         # Yearly split: first years = train, then val, then test (chronological)
         if "year" not in self._df.columns:
@@ -147,15 +157,12 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         elif split_lower == "test":
             year_set = test_years
         else:
-            raise ValueError(
-                f"split must be 'train', 'val', or 'test', got {split!r}"
-            )
+            raise ValueError(f"split must be 'train', 'val', or 'test', got {split!r}")
         self._indices = np.nonzero(np.isin(years, list(year_set)))[0]
         self._N_split = len(self._indices)
 
         # For regression we conventionally say "1 class" so generic code works
         self._num_classes: Optional[int] = 1
-
 
     # ------------------------------------------------------------------
     # BaseCropDataset interface
@@ -164,8 +171,10 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
     def __len__(self) -> int:
         return self._N_split
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
-        '''
+    def __getitem__(
+        self, idx: int
+    ) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
+        """
         Returns:
             Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]
             - x: Dictionary with feature tensors:
@@ -179,18 +188,20 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
                 - crop_name
                 - bbch_code
                 - dates
-        '''
+        """
         if idx < 0 or idx >= self._N_split:
-            raise IndexError(f"Index {idx} out of range for dataset of size {self._N_split}")
+            raise IndexError(
+                f"Index {idx} out of range for dataset of size {self._N_split}"
+            )
         real_idx = int(self._indices[idx])
 
         # Get sequence: (T, F) - all sequences are truncated to common length T
         x_np = self._X[real_idx]
         T = x_np.shape[0]
-        
+
         # Transpose to (F, T) to match time-last convention
         x = torch.from_numpy(x_np.T).float()  # (F, T)
-        
+
         y = self._y[real_idx]  # scalar
 
         # Build extras from phenology CSV (all columns except the target)
@@ -226,13 +237,12 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
             for key, features in FEATURE_GROUPINGS.items()
         }
 
-        extras['feature_names'] = list(x_grouped.keys())
-        extras['feature_groupings'] = FEATURE_GROUPINGS
+        extras["feature_names"] = list(x_grouped.keys())
+        extras["feature_groupings"] = FEATURE_GROUPINGS
 
         # Rename coordinate keys for nicer downstream usage
         extras["latitude"] = extras.pop("lat")
         extras["longitude"] = extras.pop("lon")
-
 
         return x_grouped, y, extras
 
@@ -250,7 +260,7 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
         """
         Returns the fixed sequence length T (all sequences are truncated to this length).
         """
-        if not hasattr(self, '_seq_length'):
+        if not hasattr(self, "_seq_length"):
             # All sequences have the same length after truncation
             if self._N_split > 0:
                 self._seq_length = self._X[int(self._indices[0])].shape[0]

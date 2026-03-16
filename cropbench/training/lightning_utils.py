@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, List
 from loguru import logger
 
@@ -9,26 +7,16 @@ import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
 from omegaconf import DictConfig
-from torch.utils.data import DataLoader, ConcatDataset
-from torch.optim.lr_scheduler import LinearLR, CosineAnnealingLR, SequentialLR, ConstantLR
+from torch.utils.data import DataLoader
 
 from cropbench.training.utils import apply_preprocessing
 from cropbench.training.metrics import get_default_metrics
 from cropbench.datasets import CYBenchYieldDataset
-from cropbench.datasets.cybench import (
-    TIME_SERIES_PREDICTORS,
-    SOIL_PROPERTIES,
-    LOCATION_PROPERTIES,
-)
 from cropbench.models import CropFMBackbonePooled
 from cropbench.MODALITY_ROLES import MODALITY_ROLES
-# lets define a new timeseriesdatamodule
-from typing import Any, Dict, Optional, Tuple, List
 
-import pytorch_lightning as pl
-import torch
-from hydra.utils import instantiate
-from omegaconf import DictConfig
+# lets define a new timeseriesdatamodule
+
 
 class TimeSeriesDataModule(pl.LightningDataModule):
     """
@@ -63,7 +51,7 @@ class TimeSeriesDataModule(pl.LightningDataModule):
 
             ds = instantiate(self.cfg.dataset, split=split)
             ds = apply_preprocessing(ds, self.cfg, split=split)
-            
+
             if split == "train":
                 self.train_ds = ds
             elif split == "val":
@@ -74,8 +62,12 @@ class TimeSeriesDataModule(pl.LightningDataModule):
         logger.info(f"Train dataset length: {len(self.train_ds)}")
         self.num_classes = getattr(self.train_ds, "num_classes", 1)
         self.sequence_length = getattr(self.train_ds, "sequence_length", 0)
-        self.num_features = getattr(self.train_ds, "num_features", 0) # carried over from the dataset
-        self.modality_roles = self._get_modality_roles() # groupings of features into temporal and static modalities
+        self.num_features = getattr(
+            self.train_ds, "num_features", 0
+        )  # carried over from the dataset
+        self.modality_roles = (
+            self._get_modality_roles()
+        )  # groupings of features into temporal and static modalities
 
     def _get_modality_roles(self) -> Dict[str, List[str]]:
         base = self.train_ds
@@ -177,7 +169,7 @@ class FMDataModule(pl.LightningDataModule):
             modalities_cfg = modalities_cfg["modality_list"]
 
         def collate(
-            batch: List[Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]]
+            batch: List[Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]],
         ):
             x_list, y_list, extras_list = zip(*batch)
             B = len(x_list)
@@ -311,24 +303,19 @@ class SequenceLightningModule(pl.LightningModule):
         extras: Dict[str, Any],
     ) -> torch.Tensor:
 
-        return self.backbone(
-            x_dict, 
-            extras, 
-            self.trainer.datamodule.modality_roles
-        )
+        return self.backbone(x_dict, extras, self.trainer.datamodule.modality_roles)
 
     def _step(self, batch: Tuple[Any, ...], stage: str) -> torch.Tensor:
         x_dict, y, extras = batch
-        
-        # x_dict is a dictionary of tensors with time at the last axis. 
-        # we need to convert it to a tensor of shape (B, T, F) 
+
+        # x_dict is a dictionary of tensors with time at the last axis.
+        # we need to convert it to a tensor of shape (B, T, F)
         # we leave static features as is i.e (B, S)
         for key, value in x_dict.items():
             if value.dim() == 3:
                 x_dict[key] = value.permute(0, 2, 1)
-        
-        logits = self.forward(x_dict, extras)
 
+        logits = self.forward(x_dict, extras)
 
         if self.task_type == "regression":
             loss = self.loss_fn(logits, y.float())
@@ -347,7 +334,7 @@ class SequenceLightningModule(pl.LightningModule):
             )
 
         return loss
-        
+
     def training_step(self, batch, batch_idx: int) -> torch.Tensor:
         return self._step(batch, "train")
 
@@ -394,7 +381,9 @@ class FMLightningModule(pl.LightningModule):
         else:
             self.loss_fn = torch.nn.CrossEntropyLoss()
 
-    def forward(self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]) -> torch.Tensor:
+    def forward(
+        self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
+    ) -> torch.Tensor:
         return self.backbone(x_dict, extras)
 
     def _step(
@@ -406,7 +395,11 @@ class FMLightningModule(pl.LightningModule):
         logits = self.forward(x_dict, extras)
 
         # For regression with a single output, squeeze the last dimension.
-        if self.task_type == "regression" and logits.dim() == 2 and logits.size(-1) == 1:
+        if (
+            self.task_type == "regression"
+            and logits.dim() == 2
+            and logits.size(-1) == 1
+        ):
             logits = logits.squeeze(-1)
 
         if self.task_type == "regression":
@@ -476,5 +469,3 @@ class FMLightningModule(pl.LightningModule):
             weight_decay=self.weight_decay,
         )
         return optimizer
-
-   

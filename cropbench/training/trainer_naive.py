@@ -21,7 +21,6 @@ from cropbench.training.utils import apply_preprocessing
 from cropbench.transforms import collect_sequences, collect_years_and_targets
 
 
-
 def train_naive(cfg: DictConfig) -> None:
     """
     Train a naive baseline model.
@@ -48,7 +47,9 @@ def train_naive(cfg: DictConfig) -> None:
     elif cfg.model_type == "year_trend":
         # For linear trend baselines that use only year/harvest_year and targets
         year_key = getattr(cfg.model, "year_key", "year")
-        logger.debug("Collecting years (key='{}') and targets for year-trend model", year_key)
+        logger.debug(
+            "Collecting years (key='{}') and targets for year-trend model", year_key
+        )
         X_train, y_train = collect_years_and_targets(splits["train"], year_key=year_key)
         X_test, y_test = collect_years_and_targets(splits["test"], year_key=year_key)
     else:

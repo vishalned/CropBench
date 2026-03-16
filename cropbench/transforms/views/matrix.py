@@ -17,7 +17,6 @@ from typing import Any, Dict, List, Tuple, Optional
 
 import numpy as np
 import torch
-from tqdm.auto import tqdm
 
 
 def _tensor_to_numpy(x: Any) -> np.ndarray:

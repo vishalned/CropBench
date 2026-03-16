@@ -8,7 +8,7 @@ Dataset wrapper that applies normalization in __getitem__ using stats saved to J
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Union
+from typing import List, Optional, Union
 
 import numpy as np
 import torch
@@ -31,7 +31,12 @@ class NormalizedDataset(Dataset):
         val_ds = NormalizedDataset(val_ds, "data/train_normalizer_stats.json")
     """
 
-    def __init__(self, dataset: Dataset, stats_path: Union[str, str], scale_factor: Optional[float] = None):
+    def __init__(
+        self,
+        dataset: Dataset,
+        stats_path: Union[str, str],
+        scale_factor: Optional[float] = None,
+    ):
         self._dataset = dataset
         self._stats = load_dataset_stats(stats_path)
         self._eps = float(self._stats.get("eps", DEFAULT_EPS))
@@ -41,7 +46,9 @@ class NormalizedDataset(Dataset):
     def _scale(self, x: Union[torch.Tensor, np.ndarray]) -> torch.Tensor:
         return x * self._scale_factor
 
-    def _zscore(self, x: Union[torch.Tensor, np.ndarray], mean: List[float], std: List[float]) -> torch.Tensor:
+    def _zscore(
+        self, x: Union[torch.Tensor, np.ndarray], mean: List[float], std: List[float]
+    ) -> torch.Tensor:
         mean_a = np.array(mean, dtype=np.float64)
         std_a = np.array(std, dtype=np.float64)
         is_torch = isinstance(x, torch.Tensor)
@@ -54,26 +61,35 @@ class NormalizedDataset(Dataset):
             # Treat scalar as a single-feature vector so broadcasting works
             x_np = x_np.reshape(1)
         # Broadcast (F,) to the feature axis of x
-        ax = self._feature_axis if self._feature_axis >= 0 else x_np.ndim + self._feature_axis
+        ax = (
+            self._feature_axis
+            if self._feature_axis >= 0
+            else x_np.ndim + self._feature_axis
+        )
         sh = [1] * x_np.ndim
         sh[ax] = mean_a.size
         mean_bc = mean_a.reshape(sh)
         std_bc = std_a.reshape(sh)
         out = (x_np - mean_bc) / (std_bc + self._eps)
         if is_torch:
-            return torch.from_numpy(out.astype(np.float32)).to(device=device, dtype=dtype)
+            return torch.from_numpy(out.astype(np.float32)).to(
+                device=device, dtype=dtype
+            )
         return torch.from_numpy(out.astype(np.float32))
-
 
     def __len__(self) -> int:
         return len(self._dataset)
 
-
-    def _apply(self, x: Union[torch.Tensor, np.ndarray], mean: List[float], std: List[float], scale_factor: Optional[float] = None) -> torch.Tensor:
+    def _apply(
+        self,
+        x: Union[torch.Tensor, np.ndarray],
+        mean: List[float],
+        std: List[float],
+        scale_factor: Optional[float] = None,
+    ) -> torch.Tensor:
         if scale_factor is not None:
             return self._scale(x)
         return self._zscore(x, mean, std)
-        
 
     def __getitem__(self, idx: int):
         x, y, extras = self._dataset[idx]
@@ -82,11 +98,18 @@ class NormalizedDataset(Dataset):
             x_norm = {}
             for k, v in x.items():
                 if k in stats_per_key:
-                    x_norm[k] = self._apply(v, stats_per_key[k]["mean"], stats_per_key[k]["std"], self._scale_factor)
+                    x_norm[k] = self._apply(
+                        v,
+                        stats_per_key[k]["mean"],
+                        stats_per_key[k]["std"],
+                        self._scale_factor,
+                    )
                 else:
                     x_norm[k] = v
             return x_norm, y, extras
-        raise RuntimeError("Stats format does not match x type (single tensor vs dict).")
+        raise RuntimeError(
+            "Stats format does not match x type (single tensor vs dict)."
+        )
 
     @property
     def num_classes(self) -> int:

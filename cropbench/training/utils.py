@@ -1,14 +1,24 @@
-from cropbench.transforms import SpatialFlatteningDataset, TemporalAggregationDataset, NormalizedDataset, compute_dataset_stats
+from cropbench.transforms import (
+    SpatialFlatteningDataset,
+    TemporalAggregationDataset,
+    NormalizedDataset,
+    compute_dataset_stats,
+)
 from pathlib import Path
 from loguru import logger
 from omegaconf import DictConfig
 from torch.utils.data import Dataset
 
+
 def apply_preprocessing(ds: Dataset, cfg: DictConfig, split: str = "train") -> Dataset:
     """
     Apply preprocessing to a dataset.
     """
-    spatial_cfg, temporal_cfg, normalize_cfg = cfg.preprocessing.spatial, cfg.preprocessing.temporal, cfg.preprocessing.normalize
+    spatial_cfg, temporal_cfg, normalize_cfg = (
+        cfg.preprocessing.spatial,
+        cfg.preprocessing.temporal,
+        cfg.preprocessing.normalize,
+    )
     if spatial_cfg.get("use_spatial_flatten"):
         logger.debug("Applying spatial flattening")
         ds = SpatialFlatteningDataset(ds)
@@ -27,8 +37,11 @@ def apply_preprocessing(ds: Dataset, cfg: DictConfig, split: str = "train") -> D
             path=str(normalize_cfg.get("normalize_stats_path")),
             force_recompute=normalize_cfg.get("force_recompute"),
         )
-        ds = NormalizedDataset(ds, stats_path=str(normalize_cfg.normalize_stats_path), scale_factor=normalize_cfg.get("scale_factor"))
-
+        ds = NormalizedDataset(
+            ds,
+            stats_path=str(normalize_cfg.normalize_stats_path),
+            scale_factor=normalize_cfg.get("scale_factor"),
+        )
 
     if temporal_cfg.get("use_temporal_freq"):
         logger.debug("Applying temporal aggregation")

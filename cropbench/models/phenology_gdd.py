@@ -8,10 +8,11 @@ temperature.
 """
 
 from __future__ import annotations
-from typing import List, Union, Optional
+from typing import List, Union
 import numpy as np
 import nlopt
 from loguru import logger
+
 
 class PhenologyGDDBaseline:
     """
@@ -28,15 +29,17 @@ class PhenologyGDDBaseline:
         """
         self.temp_feature_index = temp_feature_index
         self.ix_start = ix_start
-        
+
         # Parameters to be learned during fit()
         self.base_temp = None
         self.threshold = None
         self.t_upper = None
-        
+
         logger.debug("Initialized GDD Baseline (start_index={})", ix_start)
 
-    def _get_temp_series(self, X: Union[np.ndarray, List[np.ndarray]]) -> List[np.ndarray]:
+    def _get_temp_series(
+        self, X: Union[np.ndarray, List[np.ndarray]]
+    ) -> List[np.ndarray]:
         """Extracts 1D temperature series from varied input formats."""
         temp_series = []
         for x in X:
@@ -46,7 +49,9 @@ class PhenologyGDDBaseline:
             temp_series.append(x_np)
         return temp_series
 
-    def _calc_prediction(self, temps: np.ndarray, b_temp: float, thresh: float, t_up: float) -> float:
+    def _calc_prediction(
+        self, temps: np.ndarray, b_temp: float, thresh: float, t_up: float
+    ) -> float:
         """
         Core phenology logic:
         1. Slices from ix_start.
@@ -56,22 +61,24 @@ class PhenologyGDDBaseline:
         5. Returns the first index where threshold is met.
         """
         # Slice to the start of the growing season
-        ts = temps[self.ix_start:]
-        
+        ts = temps[self.ix_start :]
+
         # Apply thermal ceiling (t_upper) and base temperature (t_base)
         us = np.clip(ts, a_min=None, a_max=t_up)
         us = np.maximum(us - b_temp, 0.0)
-        
+
         # Cumulative Heat Accumulation
         uscs = np.cumsum(us)
-        
-        # Vectorized threshold detection 
+
+        # Vectorized threshold detection
         req = np.where(uscs >= thresh, 1, 0)
         ix = (1 - req).sum()
-        
+
         return float(ix + self.ix_start)
 
-    def fit(self, X: Union[np.ndarray, List[np.ndarray]], y: np.ndarray) -> "PhenologyGDDBaseline":
+    def fit(
+        self, X: Union[np.ndarray, List[np.ndarray]], y: np.ndarray
+    ) -> "PhenologyGDDBaseline":
         """
         Learns parameters by minimizing MSE using a two-stage optimizer.
         """
@@ -88,7 +95,9 @@ class PhenologyGDDBaseline:
 
         def objective_function(params, grad):
             b_t, thr, t_up = params
-            preds = np.array([self._calc_prediction(t, b_t, thr, t_up) for t in temp_data_sub])
+            preds = np.array(
+                [self._calc_prediction(t, b_t, thr, t_up) for t in temp_data_sub]
+            )
             mse = np.mean((preds - y_sub) ** 2)
             return float(mse)
 
@@ -104,7 +113,7 @@ class PhenologyGDDBaseline:
         opt_global.set_upper_bounds(ub)
         opt_global.set_min_objective(objective_function)
         opt_global.set_maxeval(600)
-        
+
         # Initial guess for global is the midpoint of bounds
         xopt = opt_global.optimize([10.0, 1200.0, 30.0])
 
@@ -122,13 +131,16 @@ class PhenologyGDDBaseline:
         opt_local.set_min_objective(objective_function)
         opt_local.set_xtol_rel(1e-5)
         opt_local.set_maxeval(400)
-        
+
         final_params = opt_local.optimize(xopt)
         self.base_temp, self.threshold, self.t_upper = final_params
-        
+
         logger.success(
             "GDD Calibration: T_base={:.2f}, Threshold={:.2f}, T_upper={:.2f} | Train RMSE: {:.2f}",
-            self.base_temp, self.threshold, self.t_upper, np.sqrt(opt_local.last_optimum_value())
+            self.base_temp,
+            self.threshold,
+            self.t_upper,
+            np.sqrt(opt_local.last_optimum_value()),
         )
         return self
 
@@ -138,7 +150,10 @@ class PhenologyGDDBaseline:
         """
         if self.base_temp is None:
             raise ValueError("Model must be fit() before prediction.")
-            
+
         temp_data = self._get_temp_series(X)
-        preds = [self._calc_prediction(t, self.base_temp, self.threshold, self.t_upper) for t in temp_data]
+        preds = [
+            self._calc_prediction(t, self.base_temp, self.threshold, self.t_upper)
+            for t in temp_data
+        ]
         return np.asarray(preds, dtype=np.int64)

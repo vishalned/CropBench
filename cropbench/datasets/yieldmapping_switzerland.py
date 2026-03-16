@@ -71,12 +71,12 @@ from sklearn.model_selection import train_test_split
 
 from .base import BaseCropDataset
 
-
 FEATURE_GROUPINGS = {
-    'sentinel2': ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'],
+    "sentinel2": ["B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B11", "B12"],
     # 'meteo': ['avg_temp', 'day_rain', 'min_temp', 'max_temp'],
-    'meteo': ['cum_rain', 'avg_temp']
+    "meteo": ["cum_rain", "avg_temp"],
 }
+
 
 class YieldMappingSwitzerlandDataset(BaseCropDataset):
     """
@@ -104,7 +104,7 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
     VAL_YEARS = (2020,)
     TEST_YEARS = (2021,)
 
-    SPLIT_STRATEGY = "within_year" # or "by_year"
+    SPLIT_STRATEGY = "within_year"  # or "by_year"
     # config for within_year split
     SPLIT_YEAR = 2019
     SPLIT_SEED = 42
@@ -125,11 +125,13 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
         # ------------------------------------------------------------------
         self.root_dir = root_dir
         self.crop_name = crop_name
-        
+
         npz_path = Path(root_dir) / f"yieldmapping_{crop_name}_timeseries.npz"
         targets_csv_path = Path(root_dir) / f"yieldmapping_{crop_name}_targets.csv"
         if not npz_path.is_file():
-            raise FileNotFoundError(f"Yieldmapping timeseries npz file not found: {npz_path}")
+            raise FileNotFoundError(
+                f"Yieldmapping timeseries npz file not found: {npz_path}"
+            )
 
         # allow_pickle=True because some metadata arrays may be object/string
         npz = np.load(npz_path, allow_pickle=True)
@@ -145,7 +147,9 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
         # Load yield targets from CSV
         # ------------------------------------------------------------------
         if not targets_csv_path.is_file():
-            raise FileNotFoundError(f"Yieldmapping targets CSV not found: {targets_csv_path}")
+            raise FileNotFoundError(
+                f"Yieldmapping targets CSV not found: {targets_csv_path}"
+            )
 
         df = pd.read_csv(targets_csv_path)
         if target_column not in df.columns:
@@ -188,7 +192,7 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
                 raise ValueError(
                     "within_year split_strategy only supports split='train', 'val', or 'test'"
                 )
-            mask = (years == self.SPLIT_YEAR)
+            mask = years == self.SPLIT_YEAR
             base_idx = np.nonzero(mask)[0]
 
             fids = df["FID"].to_numpy()
@@ -223,7 +227,6 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
             else:
                 self._indices = test_idx
 
-
         self._N_split = len(self._indices)
 
         # For regression, we conventionally say "1 class" so generic code works
@@ -236,8 +239,10 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
     def __len__(self) -> int:
         return self._N_split
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
-        '''
+    def __getitem__(
+        self, idx: int
+    ) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, Any]]:
+        """
         Returns:
             Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]
             - x: Dictionary with feature tensors:
@@ -246,18 +251,20 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
             - y: Yield target as scalar tensor (float32)
             - extras: Dictionary with 'coord_id', 'FID', 'harvest_year', 'crop', 'dates, 'feature_names', 'feature_groupings'
             (feature names is level 1, and feature groups is the full dictionary with different levels of grouping)
-        '''
+        """
         if idx < 0 or idx >= self._N_split:
-            raise IndexError(f"Index {idx} out of range for dataset of size {self._N_split}")
+            raise IndexError(
+                f"Index {idx} out of range for dataset of size {self._N_split}"
+            )
         real_idx = int(self._indices[idx])
 
         # Get variable-length sequence: (T_i, F)
         x_np = self._X[real_idx]
         T_i = x_np.shape[0]
-        
+
         # Transpose to (F, T_i) to match time-last convention
         x = torch.from_numpy(x_np.T).float()  # (F, T_i)
-        
+
         y = self._y[real_idx]  # scalar
 
         # Build extras from CSV (all columns except the target)
@@ -292,7 +299,7 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
                 extras[key] = value
 
         # we make x such that it is similar to the feature groupings
-        feature_names_extras = extras.get('feature_names', [])
+        feature_names_extras = extras.get("feature_names", [])
         x_grouped = {
             key: torch.stack(
                 [
@@ -303,8 +310,8 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
             for key, features in FEATURE_GROUPINGS.items()
         }
 
-        extras['feature_names'] = list(x_grouped.keys())
-        extras['feature_groupings'] = FEATURE_GROUPINGS
+        extras["feature_names"] = list(x_grouped.keys())
+        extras["feature_groupings"] = FEATURE_GROUPINGS
 
         return x_grouped, y, extras
 
@@ -325,7 +332,7 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
         Note: sequences are variable-length (no padding). Each sample has its
         own actual length accessible via ``x.shape[-1]`` or ``len(extras['dates'])``.
         """
-        if not hasattr(self, '_max_seq_length'):
+        if not hasattr(self, "_max_seq_length"):
             # Compute max length on first access (over this split's samples)
             max_len = 0
             for i in self._indices:
@@ -336,4 +343,3 @@ class YieldMappingSwitzerlandDataset(BaseCropDataset):
     @property
     def num_features(self) -> int:
         return self._F
-

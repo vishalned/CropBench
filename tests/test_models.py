@@ -1,7 +1,6 @@
 """Tests for cropbench.models (Random Forest, LSTM, Transformer baselines)."""
 
 import numpy as np
-import pytest
 import torch
 
 from cropbench.models import RandomForestBaseline, LSTMBaseline, TransformerBaseline
@@ -56,7 +55,9 @@ def test_lstm_forward_with_lengths():
 
 def test_transformer_forward_regression():
     B, T, F = 4, 8, 6
-    model = TransformerBaseline(input_size=F, d_model=32, nhead=2, num_encoder_layers=1, num_classes=1)
+    model = TransformerBaseline(
+        input_size=F, d_model=32, nhead=2, num_encoder_layers=1, num_classes=1
+    )
     x = torch.randn(B, T, F)
     out = model(x)
     assert out.shape == (B,)
@@ -64,7 +65,9 @@ def test_transformer_forward_regression():
 
 def test_transformer_forward_classification():
     B, T, F = 4, 8, 6
-    model = TransformerBaseline(input_size=F, d_model=32, nhead=2, num_encoder_layers=1, num_classes=5)
+    model = TransformerBaseline(
+        input_size=F, d_model=32, nhead=2, num_encoder_layers=1, num_classes=5
+    )
     x = torch.randn(B, T, F)
     out = model(x)
     assert out.shape == (B, 5)
@@ -72,7 +75,9 @@ def test_transformer_forward_classification():
 
 def test_transformer_forward_with_lengths():
     B, T, F = 4, 8, 6
-    model = TransformerBaseline(input_size=F, d_model=32, nhead=2, num_encoder_layers=1, num_classes=1)
+    model = TransformerBaseline(
+        input_size=F, d_model=32, nhead=2, num_encoder_layers=1, num_classes=1
+    )
     x = torch.randn(B, T, F)
     lengths = torch.tensor([8, 5, 3, 7], dtype=torch.long)
     out = model(x, lengths=lengths)

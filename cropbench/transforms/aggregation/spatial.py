@@ -60,15 +60,16 @@ class SpatialFlatteningDataset(Dataset):
         col = pixel_index % self._width
         return int(sample_index), int(row), int(col)
 
-    def __getitem__(self, idx: int) -> Tuple[Dict[str, torch.Tensor], Any, Dict[str, Any]]:
+    def __getitem__(
+        self, idx: int
+    ) -> Tuple[Dict[str, torch.Tensor], Any, Dict[str, Any]]:
         sample_index, row, col = self._unravel_index(idx)
 
         x_dict, y_map, extras = self._dataset[sample_index]
 
         # Extract per-pixel time series: (C, H, W, T) -> (C, T)
         x_pixel: Dict[str, torch.Tensor] = {
-            key: tensor[:, row, col, :]
-            for key, tensor in x_dict.items()
+            key: tensor[:, row, col, :] for key, tensor in x_dict.items()
         }
 
         # Label for this pixel

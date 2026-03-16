@@ -22,6 +22,7 @@ TaskType = Literal["regression", "classification"]
 # Regression metrics
 # ---------------------------------------------------------------------------
 
+
 def regression_mse(y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
     """Mean squared error."""
     y_pred = y_pred.float()
@@ -57,6 +58,7 @@ def regression_r2(y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
 # ---------------------------------------------------------------------------
 # Classification metrics
 # ---------------------------------------------------------------------------
+
 
 def classification_accuracy(
     outputs: torch.Tensor,
@@ -113,6 +115,7 @@ def classification_topk_accuracy(
 # Task-level helper
 # ---------------------------------------------------------------------------
 
+
 def get_default_metrics(task: TaskType) -> Dict[str, Callable]:
     """
     Return a dictionary of metric name -> callable for a given task type.
@@ -129,10 +132,14 @@ def get_default_metrics(task: TaskType) -> Dict[str, Callable]:
     elif task == "classification":
         return {
             "accuracy": classification_accuracy,
-            "top3_accuracy": lambda out, tgt: classification_topk_accuracy(out, tgt, k=3),
+            "top3_accuracy": lambda out, tgt: classification_topk_accuracy(
+                out, tgt, k=3
+            ),
         }
     else:
-        raise ValueError(f"Unknown task type '{task}'. Expected 'regression' or 'classification'.")
+        raise ValueError(
+            f"Unknown task type '{task}'. Expected 'regression' or 'classification'."
+        )
 
 
 __all__ = [
@@ -145,4 +152,3 @@ __all__ = [
     "classification_topk_accuracy",
     "get_default_metrics",
 ]
-

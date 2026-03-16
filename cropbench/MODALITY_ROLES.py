@@ -6,7 +6,7 @@ from typing import Dict, List
 MODALITY_ROLES: Dict[str, Dict[str, List[str]]] = {
     "CYBenchYieldDataset": {
         "temporal": ["meteo", "fpar", "ndvi", "soil_moisture"],
-        "static": ["soil"], 
+        "static": ["soil"],
     },
     "YieldMappingSwitzerlandDataset": {
         "temporal": ["sentinel2", "meteo"],
@@ -17,7 +17,7 @@ MODALITY_ROLES: Dict[str, Dict[str, List[str]]] = {
         "static": [],
     },
     "AfricaCropTypeMappingDataset": {
-        "temporal": ["sentinel2", "sentinel1", "planet"], 
+        "temporal": ["sentinel2", "sentinel1", "planet"],
         "static": [],
     },
     "BreizhCropDataset": {

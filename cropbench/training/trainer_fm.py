@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from sys import stdout
 import json
 
 import pytorch_lightning as pl
 import torch
-from loguru import logger
-import hydra
 from hydra.utils import instantiate
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig
 
 from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
@@ -21,7 +18,7 @@ def train_fm(cfg: DictConfig) -> None:
     Train a foundation-model style backbone.
     """
     pl.seed_everything(cfg.seed)
-    
+
     # # Data
     dm = TimeSeriesDataModule(cfg)
     dm.setup()
@@ -32,7 +29,9 @@ def train_fm(cfg: DictConfig) -> None:
     if cfg.model.pretrained_ckpt_path:
         backbone.load_from_cropfm_checkpoint(cfg.model.pretrained_ckpt_path)
 
-    backbone.debug_backbone(cfg.model.pretrained_ckpt_path) # debug the backbone ckpt loading. print shows up if logger is set to debug.
+    backbone.debug_backbone(
+        cfg.model.pretrained_ckpt_path
+    )  # debug the backbone ckpt loading. print shows up if logger is set to debug.
 
     # Lightning module wrapper
     task_type = str(cfg.task_type).lower()
@@ -74,5 +73,3 @@ def train_fm(cfg: DictConfig) -> None:
         }
         with open("metrics.json", "w") as f:
             json.dump(metrics_payload, f, indent=2)
-
-

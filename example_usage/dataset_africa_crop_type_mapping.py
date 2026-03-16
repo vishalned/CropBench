@@ -12,33 +12,33 @@ def main():
     # Initialize dataset
     print("Loading Africa Crop Type Mapping dataset...")
     dataset = AfricaCropTypeMappingDataset(
-        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
-        country='ghana',  # or 'southsudan'
-        split='train',
-        modalities=['sentinel2'],
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/",
+        country="ghana",  # or 'southsudan'
+        split="train",
+        modalities=["sentinel2"],
         resize_planet=False,
         calculate_bands=False,
-        normalize=True
+        normalize=True,
     )
 
     val_dataset = AfricaCropTypeMappingDataset(
-        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
-        country='ghana',  # or 'southsudan'
-        split='val',
-        modalities=['sentinel2'],
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/",
+        country="ghana",  # or 'southsudan'
+        split="val",
+        modalities=["sentinel2"],
         resize_planet=False,
         calculate_bands=False,
-        normalize=True
+        normalize=True,
     )
 
     test_dataset = AfricaCropTypeMappingDataset(
-        root_dir='/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/',
-        country='ghana',  # or 'southsudan'
-        split='test',
-        modalities=['sentinel2'],
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/",
+        country="ghana",  # or 'southsudan'
+        split="test",
+        modalities=["sentinel2"],
         resize_planet=False,
         calculate_bands=False,
-        normalize=True
+        normalize=True,
     )
 
     print(f"Train dataset size: {len(dataset)}")
@@ -94,13 +94,12 @@ def main():
         print(f"  {key}: {value.shape}")
     exit()
 
-    
     print(f"Dataset size: {len(dataset)}")
     print(f"Sequence length: {dataset.sequence_length}")
     print(f"Number of features: {dataset.num_features}")
     print(f"Number of classes: {dataset.num_classes}")
     print(f"Country: {dataset.country}")
-    
+
     # Get a single sample
     print("\nSingle sample:")
     x, y, extras = dataset[0]
@@ -111,7 +110,7 @@ def main():
             print(f"  {key} shape: {value.shape}")
     print(f"Label y shape: {y.shape}")
     print(f"Extras: {extras}")
-    
+
     # Custom collate function for spatial-temporal data
     def collate_fn(batch):
         """Custom collate function to handle (x, y, extras) tuples."""
@@ -121,23 +120,23 @@ def main():
         x_dicts = [item[0] for item in batch]
         y_tensors = torch.stack([item[1] for item in batch])
         extras_list = [item[2] for item in batch]
-        
+
         # Stack each satellite data separately
         x_batched = {}
         for key in x_dicts[0].keys():
             x_batched[key] = torch.stack([x[key] for x in x_dicts])
-        
+
         return x_batched, y_tensors, extras_list
-    
+
     # Create dataloader
     dataloader = DataLoader(
         dataset,
         batch_size=4,  # Smaller batch size for spatial data
         shuffle=True,
         collate_fn=collate_fn,
-        num_workers=0
+        num_workers=0,
     )
-    
+
     # Iterate over a few batches
     print("\nIterating over batches...")
     for batch_idx, (x_batched, y_batched, extras_list) in enumerate(dataloader):
@@ -147,7 +146,7 @@ def main():
             print(f"  {key} shape: {value.shape}")
         print(f"  y_batched shape: {y_batched.shape}")
         print(f"  Extras (location_ids): {[e.get('location_id') for e in extras_list]}")
-        
+
         if batch_idx >= 2:  # Only show first 3 batches
             break
 

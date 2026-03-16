@@ -243,7 +243,9 @@ def preprocess_maize(
     kept_label_indices: List[int] = []
     skipped_count = 0
 
-    print(f"Found {len(samples)} maize site-years with BBCH=51 (years >= {year_min_for_meteo}).")
+    print(
+        f"Found {len(samples)} maize site-years with BBCH=51 (years >= {year_min_for_meteo})."
+    )
 
     for idx, (pep_id, year) in enumerate(
         tqdm(samples, desc="Loading OpenMeteo", unit="sample")
@@ -293,17 +295,17 @@ def preprocess_maize(
     # Convert dates to YYYYMMDD format and truncate all sequences to T_common
     X_list: List[np.ndarray] = []
     dates_list: List[np.ndarray] = []
-    
+
     for dates_dt, arr in zip(dates_series, feature_series):
         # Convert pd.DatetimeIndex to YYYYMMDD integers
-        dates_int = np.array([
-            int(dt.strftime("%Y%m%d")) for dt in dates_dt
-        ], dtype=np.int64)
-        
+        dates_int = np.array(
+            [int(dt.strftime("%Y%m%d")) for dt in dates_dt], dtype=np.int64
+        )
+
         # Truncate to common length
         X_list.append(arr[:T_common, :].astype(np.float32))  # (T_common, F)
         dates_list.append(dates_int[:T_common])  # (T_common,)
-    
+
     # Convert to object arrays (all sequences are now the same length T_common)
     N_effective = len(X_list)
     X_obj = np.empty(N_effective, dtype=object)
@@ -355,14 +357,14 @@ def main() -> None:
         type=str,
         required=True,
         help="Path to PEP725_DE_440_000 directory "
-             "(e.g. PhenologyProject/phenology/data/pep725/data/MAI/PEP725_DE_440_000)",
+        "(e.g. PhenologyProject/phenology/data/pep725/data/MAI/PEP725_DE_440_000)",
     )
     parser.add_argument(
         "--openmeteo_dir",
         type=str,
         required=True,
         help="Path to OpenMeteo data directory "
-             "(e.g. PhenologyProject/phenology/data/openmeteo/data)",
+        "(e.g. PhenologyProject/phenology/data/openmeteo/data)",
     )
     parser.add_argument(
         "--out_npz",
@@ -393,4 +395,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

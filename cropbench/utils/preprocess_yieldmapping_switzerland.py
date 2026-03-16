@@ -66,7 +66,6 @@ from typing import List, Tuple, Dict
 import numpy as np
 import pandas as pd
 
-
 # Default S2 band and weather column names used if present in covariate tables
 DEFAULT_S2_BANDS: List[str] = [
     "B02",
@@ -263,16 +262,24 @@ def build_yieldmapping_npz(
 
     # Upstream treats one sample as (harvest_year, coord_id). Ensure we can build that key.
     if "harvest_year" not in cov_df.columns:
-        raise KeyError("Expected column 'harvest_year' in covariates table for pixel-year grouping.")
+        raise KeyError(
+            "Expected column 'harvest_year' in covariates table for pixel-year grouping."
+        )
     if "harvest_year" not in yield_df.columns:
-        raise KeyError("Expected column 'harvest_year' in yield table for pixel-year grouping.")
+        raise KeyError(
+            "Expected column 'harvest_year' in yield table for pixel-year grouping."
+        )
 
     # Create a stable UID matching upstream cross-year scripts: "{harvest_year}_{coord_id}"
     # Note: coord_id may repeat across years; grouping by coord_id alone would mix years.
     cov_df = cov_df.copy()
     yield_df = yield_df.copy()
-    cov_df["uid"] = cov_df["harvest_year"].astype(str) + "_" + cov_df["coord_id"].astype(str)
-    yield_df["uid"] = yield_df["harvest_year"].astype(str) + "_" + yield_df["coord_id"].astype(str)
+    cov_df["uid"] = (
+        cov_df["harvest_year"].astype(str) + "_" + cov_df["coord_id"].astype(str)
+    )
+    yield_df["uid"] = (
+        yield_df["harvest_year"].astype(str) + "_" + yield_df["coord_id"].astype(str)
+    )
 
     # Ensure we only keep pixels (coord_id) that appear in both tables
     common_uids = np.intersect1d(cov_df["uid"].unique(), yield_df["uid"].unique())
@@ -280,7 +287,9 @@ def build_yieldmapping_npz(
     yield_df = yield_df[yield_df["uid"].isin(common_uids)]
 
     if cov_df.empty or yield_df.empty:
-        raise ValueError("No overlapping (harvest_year, coord_id) between covariates and yield tables.")
+        raise ValueError(
+            "No overlapping (harvest_year, coord_id) between covariates and yield tables."
+        )
 
     # Choose feature columns
     feature_cols = _pick_feature_columns(cov_df, include_weather=include_weather)
@@ -288,9 +297,7 @@ def build_yieldmapping_npz(
 
     # Infer yield column name and build mapping coord_id -> yield
     yield_col = _infer_yield_column(yield_df)
-    yield_map: Dict[str, float] = (
-        yield_df.set_index("uid")[yield_col].to_dict()
-    )
+    yield_map: Dict[str, float] = yield_df.set_index("uid")[yield_col].to_dict()
 
     # Basic metadata columns if present
     has_fid = "FID" in cov_df.columns
@@ -340,7 +347,7 @@ def build_yieldmapping_npz(
         if has_date_col:
             # Get dates for the rows that survived NaN filtering (using the index from inner)
             dates_raw = g_sorted.loc[inner.index, "date"].values
-            
+
             # Convert dates to YYYYMMDD integers - MUST match cur_len exactly
             dates_int = []
             for d in dates_raw:
@@ -348,7 +355,7 @@ def build_yieldmapping_npz(
                 if pd.isna(d):
                     dates_int.append(0)
                     continue
-                
+
                 # Handle different date formats
                 try:
                     if isinstance(d, str):
@@ -370,7 +377,7 @@ def build_yieldmapping_npz(
                     # If date can't be parsed, use placeholder (0) to maintain length
                     # This ensures dates_array always matches feature length
                     dates_int.append(0)
-            
+
             dates_array = np.array(dates_int, dtype=np.int64)
             # Sanity check: dates must match feature length exactly
             if len(dates_array) != cur_len:
@@ -422,7 +429,9 @@ def build_yieldmapping_npz(
     # Compute statistics
     seq_lengths = [len(x) for x in X_list]
     T_min, T_max, T_mean = min(seq_lengths), max(seq_lengths), np.mean(seq_lengths)
-    print(f"Final dataset: N={N_effective}, T_min={T_min}, T_max={T_max}, T_mean={T_mean:.1f}, F={F}")
+    print(
+        f"Final dataset: N={N_effective}, T_min={T_min}, T_max={T_max}, T_mean={T_mean:.1f}, F={F}"
+    )
 
     # Save npz
     np.savez_compressed(
@@ -519,4 +528,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

@@ -10,6 +10,7 @@ model_mapping = {
     "lightning_nn": train_nn,
 }
 
+
 @hydra.main(config_path="configs", config_name="config")
 def main(cfg: DictConfig) -> None:
     # remove any existing log handlers
@@ -20,6 +21,7 @@ def main(cfg: DictConfig) -> None:
     logger.info("Full config:\n{}", OmegaConf.to_yaml(cfg))
 
     model_mapping[cfg.trainer.type](cfg)
+
 
 if __name__ == "__main__":
     main()

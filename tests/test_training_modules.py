@@ -42,7 +42,8 @@ def _collate(batch):
 
 
 @pytest.mark.skipif(
-    pytest.importorskip("pytorch_lightning", reason="pytorch-lightning not installed") is None,
+    pytest.importorskip("pytorch_lightning", reason="pytorch-lightning not installed")
+    is None,
     reason="pytorch-lightning not installed",
 )
 def test_timeseries_lightning_module_lstm_fast_dev_run():
@@ -51,7 +52,9 @@ def test_timeseries_lightning_module_lstm_fast_dev_run():
     ds = _ToyDataset(n=16, T=7, F=4)
     loader = torch.utils.data.DataLoader(ds, batch_size=4, collate_fn=_collate)
 
-    backbone = build_backbone(model_name="lstm", input_size=ds.num_features, num_classes=1)
+    backbone = build_backbone(
+        model_name="lstm", input_size=ds.num_features, num_classes=1
+    )
     module = TimeSeriesLightningModule(
         backbone=backbone,
         task="regression",
@@ -66,4 +69,3 @@ def test_timeseries_lightning_module_lstm_fast_dev_run():
         accelerator="cpu",
     )
     trainer.fit(module, train_dataloaders=loader, val_dataloaders=loader)
-
