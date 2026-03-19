@@ -1055,6 +1055,8 @@ class PrestoFineTuningModel(nn.Module):
 
     def unfreeze_all(self):
         self.encoder.requires_grad_(True)
+        # self.encoder.pos_embed.requires_grad_(False)
+        # self.encoder.month_embed.requires_grad_(False)
         self.head.requires_grad_(True)
 
     def encode(self, x: torch.Tensor, extras: Dict[str, Any]):
