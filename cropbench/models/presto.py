@@ -184,13 +184,13 @@ def construct_presto_inputs_wrapper(
             era5_bands = []
             for idx, band in enumerate(meteo_bands):
                 if "temp" in band:
-                    era5.append(meteo[idx])
+                    era5.append(meteo[:, idx])
                     era5_bands.append("temperature_2m")
                 elif "tavg" in band:
-                    era5.append(meteo[idx])
+                    era5.append(meteo[:, idx])
                     era5_bands.append("temperature_2m")
                 elif "prec" in band:
-                    era5.append(meteo[idx])
+                    era5.append(meteo[:, idx])
                     era5_bands.append("total_precipitation")
         else:
             era5 = None

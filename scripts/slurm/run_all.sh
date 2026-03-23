@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --partition=rome
 #SBATCH --cpus-per-task=4
-#SBATCH --time=2-00:00:00
+#SBATCH --time=08:00:00
 
 echo "Job started at:  $(date)"
 start_ts=$(date +%s)
@@ -34,7 +34,9 @@ EXPERIMENTS=(
     # "yieldmapping/lstm"
     # "yieldmapping/transformer"
     # "yieldmapping/cropfm"
-    "cybench/presto"
+    # "cybench/presto"
+    "phenology/presto"
+    # "cybench/presto_adapter"
     # "breizhcrop/cropfm"
     # "phenology/cropfm"
 )
@@ -42,7 +44,7 @@ EXPERIMENTS=(
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running foundation-model baselines: $experiment_list"
 # python -u train.py -m +experiment="$experiment_list" preprocessing.normalize.use_normalize=false preprocessing.temporal.use_temporal_freq=pad
-python -u train.py -m +experiment="$experiment_list"
+python -u train.py -m +experiment="$experiment_list" log_level=DEBUG
 
 
 # # ####### NEURAL NETWORKS #######

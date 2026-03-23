@@ -11,7 +11,7 @@ preprocessing:
   spatial:
     use_spatial_flatten: false
   temporal:
-    use_temporal_freq: weekly
+    use_temporal_freq: pad # weekly
     use_temporal_strategy: mean
   normalize:
     use_normalize: true

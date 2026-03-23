@@ -12,7 +12,7 @@ preprocessing:
   spatial:
     use_spatial_flatten: false
   temporal:
-    use_temporal_freq: null # monthly, weekly, daily, dekad, biweekly, null
+    use_temporal_freq: null # monthly, weekly, daily, dekad, biweekly, pad, null
     use_temporal_strategy: mean
   normalize:
     use_normalize: true

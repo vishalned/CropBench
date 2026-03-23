@@ -1,0 +1,15 @@
+# @package _global_
+defaults:
+  - _base/phenology
+  - override /model: presto
+  - override /trainer: lightning_fm
+  - _self_
+
+
+trainer:
+  warmup_epochs: 0
+
+preprocessing:
+  temporal:
+    use_temporal_freq: monthly
+    use_temporal_strategy: mean
