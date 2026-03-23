@@ -1,12 +1,9 @@
 # @package _global_
 defaults:
   - _base/africa
-  - override /model: cropfm
+  - override /model: cropfm_adapter
   - override /trainer: lightning_fm
   - _self_
-
-dataset:
-  country: southsudan
 
 model:
   modalities_config:

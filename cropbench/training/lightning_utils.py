@@ -274,13 +274,15 @@ class FMLightningModule(pl.LightningModule):
             # Stage 1: train head + adapters only, keeping encoder and tokenizers frozen
             self.backbone.freeze_all()
             self.backbone.unfreeze_head()
-            self.backbone.unfreeze_adapters()
+
+            # self.backbone.unfreeze_adapters()
         else:
             # self.backbone.freeze_all()
             # self.backbone.unfreeze_encoder()
             # self.backbone.unfreeze_adapters()
             # self.backbone.unfreeze_head()
             self.backbone.unfreeze_all()
+            self.backbone.freeze_tokenizer() # we never train the tokenizer
 
         # --- epoch-based LR schedule ---
         if self.trainer is not None:

@@ -1,7 +1,7 @@
 # @package _global_
 defaults:
-  - _base/africa
-  - override /model: cropfm
+  - _base/breizhcrop
+  - override /model: cropfm_adapter
   - override /trainer: lightning_fm
   - _self_
 

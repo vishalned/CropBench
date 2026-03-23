@@ -37,6 +37,35 @@ from collections import defaultdict
 # ---------------------------------------------------------------------------
 
 
+CROPFM_PRETRAINED_MODALITIES = {
+    "sentinel2": [
+        "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B9", "B11", "B12"
+    ],
+    "sentinel1": [
+        "VV", "VH"
+    ],
+    "agera5": [
+        "Precipitation_Flux", "Vapour_Pressure_Mean_24h", 
+        "Temperature_Air_2m_Max_24h", "Temperature_Air_2m_Min_24h", "Temperature_Air_2m_Mean_24h", 
+        "Solar_Radiation_Flux", "Wind_Speed_10m_Mean_24h", "Derived_Relative_Humidity_2m_Max_24h"
+    ],
+    "fapar": [
+        'FAPAR', 'LAI'
+    ],
+    "soil": [
+        "clay_0-5cm", "clay_5-15cm", "clay_15-30cm",
+        "nitrogen_0-5cm", "nitrogen_5-15cm", "nitrogen_15-30cm",
+        "phh20_0-5cm", "phh20_5-15cm", "phh20_15-30cm",
+        "soc_0-5cm", "soc_5-15cm", "soc_15-30cm",
+    ],
+    "elevation": [
+        "elevation", "slope"
+    ],
+    "encoded_coordinates": [
+        "lon_sin", "lon_cos", "lat_sin", "lat_cos"
+    ],
+}
+
 def get_sinusoid_encoding_table(
     positions: int | List[int],
     d_hid: int,
@@ -350,38 +379,9 @@ class Encoder(nn.Module):
         return self.norm(x)
 
 
-class TokenizerAdapter(nn.Module):
-    """
-    Residual Adapter for tokenizers.
-    Projects new input dimension to pretrained dimension and adds a learnable delta.
-    """
-
-    def __init__(self, in_features: int, pretrained_features: int, embedding_dim: int):
-        super().__init__()
-        # 1. The Bridge: Maps your new variables (e.g. 7) to pretrained ones (e.g. 8)
-        self.bridge = nn.Linear(in_features, pretrained_features)
-
-        # 2. The Residual Adapter: Learns the "tiny change" in the data distribution
-        self.adapter = nn.Sequential(
-            nn.Linear(in_features, 32), nn.GELU(), nn.Linear(32, embedding_dim)
-        )
-
-        # Initialize adapter to ZERO so we start with 100% pretrained behavior
-        nn.init.zeros_(self.adapter[-1].weight)
-        nn.init.zeros_(self.adapter[-1].bias)
-
-    def forward(
-        self, x: torch.Tensor, pretrained_tokenizer_layer: nn.Module
-    ) -> torch.Tensor:
-        # base_token uses pretrained frozen weights via the bridge
-        base_token = pretrained_tokenizer_layer(self.bridge(x))
-        # adapter_token adds the fine-tuning specific adjustment
-        return base_token + self.adapter(x)
-
-
 class CropFMBackbonePooled(nn.Module):
     """
-    Innovative CropFM Backbone with Tokenizer Adapters and Metadata Handling.
+    Innovative CropFM Backbone with Pretrained Tokenizers and Metadata Handling.
     """
 
     def __init__(
@@ -411,6 +411,23 @@ class CropFMBackbonePooled(nn.Module):
             "fapar",
         ]
 
+        # Optional: feature-level alignment from downstream channel names to
+        # pretrained channel names (enables partial variable matching).
+        #
+        # When provided for a downstream modality (e.g. "meteo"), we build a
+        # pretrained-shaped vector using the pretrained channel order and
+        # fill missing/unmatched downstream channels with 0. If nothing
+        # matches, we can optionally skip the modality entirely.
+        self.feature_mapping: Dict[str, Dict[str, str]] = (
+            self.modalities_config.get("feature_mapping") or {}
+        )
+        self.downstream_features: Dict[str, List[str]] = (
+            self.modalities_config.get("downstream_features") or {}
+        )
+        self.skip_modality_if_no_feature_matches: bool = bool(
+            self.modalities_config.get("skip_modality_if_no_feature_matches", True)
+        )
+
         # 2. Setup Tokenizer & Adapters
         # We define the tokenizers using PRETRAINED dimensions
         pretrained_dims = {
@@ -424,7 +441,6 @@ class CropFMBackbonePooled(nn.Module):
         }
 
         self.tokenizers = nn.ModuleDict()
-        self.adapters = nn.ModuleDict()
 
         for finetune_name, in_dim in self.modality_dims.items():
             # Find which pretrained modality this maps to
@@ -433,13 +449,6 @@ class CropFMBackbonePooled(nn.Module):
 
             # The base tokenizer layer (will load weights from checkpoint)
             self.tokenizers[pretrain_name] = nn.Linear(target_dim, embedding_dim)
-
-            # If dimensions mismatch, create an adapter
-            if in_dim != target_dim:
-                self.adapters[finetune_name] = TokenizerAdapter(
-                    in_dim, target_dim, embedding_dim
-                )
-                # print(f"-> Created Adapter for {finetune_name} ({in_dim} -> {target_dim})")
 
         # 3. Encoder & Head
         self.modality_to_idx = {m: i for i, m in enumerate(pretrained_dims.keys())}
@@ -486,7 +495,7 @@ class CropFMBackbonePooled(nn.Module):
     def debug_backbone(self, ckpt_path: str | None = None) -> None:
         """
         Print a high-level debug summary of:
-        - modalities, mappings, adapters
+        - modalities, mappings
         - tokenizers
         - parameter counts
         - (optionally) which parts were initialized from a checkpoint
@@ -496,43 +505,78 @@ class CropFMBackbonePooled(nn.Module):
 
         logger.debug("========== CropFMBackbonePooled Debug ==========")
 
-        # 1) Modalities + mapping + adapters
+        # 1) Modalities + mapping
         logger.debug("[Modalities]")
         for name, dim in self.modality_dims.items():
             pretrain = self.modality_mapping.get(name, "None")
-            has_adapter = name in self.adapters
             logger.debug(
-                f"  - {name:12s} -> pretrain='{pretrain:12s}', dim={dim}, adapter={has_adapter}"
+                f"  - {name:12s} -> pretrain='{pretrain:12s}', dim={dim}"
             )
 
-        # 2) Adapters
-        if self.adapters:
-            logger.debug("[Adapters]")
-            for finetune_name, adapter in self.adapters.items():
-                bridge = adapter.bridge
+        # 2) Feature mapping coverage
+        logger.debug("[Feature mapping coverage]")
+        for mod_name, _down_dim in self.modality_dims.items():
+            pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+            pretrained_feature_order = CROPFM_PRETRAINED_MODALITIES.get(pretrain_name)
+            if not pretrained_feature_order:
                 logger.debug(
-                    f"  - {finetune_name:12s}: "
-                    f"bridge in_features={bridge.in_features}, "
-                    f"pretrained_features={bridge.out_features}"
+                    f"  - {mod_name:12s} -> pretrain='{pretrain_name:12s}': "
+                    "unknown pretrained feature order (will be skipped if not implemented)"
                 )
-        else:
-            logger.debug("[Adapters] none")
+                continue
 
-        # 3) Tokenizers
+            explicit_map = self.feature_mapping.get(mod_name) or {}
+            downstream_order = self.downstream_features.get(mod_name)
+            pretrained_len = len(pretrained_feature_order)
+
+            if explicit_map:
+                mapped_pretrained = [
+                    v for v in explicit_map.values() if v in pretrained_feature_order
+                ]
+                unique_mapped_pretrained = sorted(set(mapped_pretrained))
+
+                if downstream_order:
+                    matched_downstream = [
+                        d
+                        for d in downstream_order
+                        if d in explicit_map
+                        and explicit_map[d] in pretrained_feature_order
+                    ]
+                    likely_kept = len(matched_downstream) > 0
+                    logger.debug(
+                        f"  - {mod_name:12s} -> pretrain='{pretrain_name:12s}': "
+                        f"explicit mapping keys={len(explicit_map)}, "
+                        f"matched_downstream={matched_downstream} -> likely_kept={likely_kept}"
+                    )
+                else:
+                    logger.debug(
+                        f"  - {mod_name:12s} -> pretrain='{pretrain_name:12s}': "
+                        f"explicit mapping keys={len(explicit_map)}, "
+                        f"valid_pretrained_channels={unique_mapped_pretrained}"
+                    )
+            else:
+                # No explicit mapping: we only keep if downstream channel count
+                # equals pretrained channel count (positional alignment).
+                likely_kept = _down_dim == pretrained_len
+                logger.debug(
+                    f"  - {mod_name:12s} -> pretrain='{pretrain_name:12s}': "
+                    f"no feature_mapping; positional_kept={likely_kept} "
+                    f"(down_dim={_down_dim}, pretrained_dim={pretrained_len})"
+                )
+
+        # 2) Tokenizers
         logger.debug("[Tokenizers]")
         for name, tok in self.tokenizers.items():
             w = tok.weight
             logger.debug(f"  - {name:12s}: Linear(in={w.shape[1]}, out={w.shape[0]})")
 
-        # 4) Parameter counts
+        # 3) Parameter counts
         def count_params(mod):
             return sum(p.numel() for p in mod.parameters())
 
         logger.debug("[Parameter counts]")
         logger.debug(f"  - encoder : {count_params(self.encoder):,}")
         logger.debug(f"  - head    : {count_params(self.head):,}")
-        if self.adapters:
-            logger.debug(f"  - adapters: {count_params(self.adapters):,}")
         logger.debug(f"  - total   : {count_params(self):,}")
 
         # 5) Optional checkpoint-level summary
@@ -562,7 +606,6 @@ class CropFMBackbonePooled(nn.Module):
                 "encoder": {"from_ckpt": 0, "total": 0},
                 "head": {"from_ckpt": 0, "total": 0},
                 "tokenizers": defaultdict(lambda: {"from_ckpt": 0, "total": 0}),
-                "adapters": defaultdict(lambda: {"from_ckpt": 0, "total": 0}),
                 "other": {"from_ckpt": 0, "total": 0},
             }
 
@@ -585,14 +628,6 @@ class CropFMBackbonePooled(nn.Module):
                     if k in cleaned and cleaned[k].shape == tensor.shape:
                         d["from_ckpt"] += tensor.numel()
                     # continue to next key
-                    continue
-                elif k.startswith("adapters."):
-                    m = re.match(r"adapters\.([^\.]+)\.", k)
-                    ad_name = m.group(1) if m else "<unknown>"
-                    d = stats["adapters"][ad_name]
-                    d["total"] += tensor.numel()
-                    if k in cleaned and cleaned[k].shape == tensor.shape:
-                        d["from_ckpt"] += tensor.numel()
                     continue
                 else:
                     group = "other"
@@ -624,19 +659,6 @@ class CropFMBackbonePooled(nn.Module):
             logger.debug("Tokenizers:")
             if stats["tokenizers"]:
                 for name, d in stats["tokenizers"].items():
-                    pct = 100.0 * d["from_ckpt"] / d["total"] if d["total"] > 0 else 0.0
-                    used = d["from_ckpt"] > 0
-                    logger.debug(
-                        f"    - {name:12s}: {d['from_ckpt']:,}/{d['total']:,} "
-                        f"params from ckpt ({pct:.1f}%), used={used}"
-                    )
-            else:
-                logger.debug("    (none)")
-
-            # Adapters: usually new, but we still report
-            logger.debug("Adapters:")
-            if stats["adapters"]:
-                for name, d in stats["adapters"].items():
                     pct = 100.0 * d["from_ckpt"] / d["total"] if d["total"] > 0 else 0.0
                     used = d["from_ckpt"] > 0
                     logger.debug(
@@ -687,16 +709,12 @@ class CropFMBackbonePooled(nn.Module):
             p.requires_grad = False
         for p in self.encoder.parameters():
             p.requires_grad = False
-        for p in self.adapters.parameters():
-            p.requires_grad = False
 
     def unfreeze_all(self) -> None:
         """Unfreeze tokenizer + encoder."""
         for p in self.tokenizers.parameters():
             p.requires_grad = True
         for p in self.encoder.parameters():
-            p.requires_grad = True
-        for p in self.adapters.parameters():
             p.requires_grad = True
 
     def freeze_tokenizer(self) -> None:
@@ -715,14 +733,6 @@ class CropFMBackbonePooled(nn.Module):
         for p in self.encoder.parameters():
             p.requires_grad = True
 
-    def freeze_adapters(self) -> None:
-        for p in self.adapters.parameters():
-            p.requires_grad = False
-
-    def unfreeze_adapters(self) -> None:
-        for p in self.adapters.parameters():
-            p.requires_grad = True
-
     def freeze_head(self) -> None:
         for p in self.head.parameters():
             p.requires_grad = False
@@ -730,6 +740,106 @@ class CropFMBackbonePooled(nn.Module):
     def unfreeze_head(self) -> None:
         for p in self.head.parameters():
             p.requires_grad = True
+
+    def _extract_downstream_feature_order(
+        self,
+        mod_name: str,
+        extras: Dict[str, Any],
+        data_last_dim: int,
+    ) -> Optional[List[str]]:
+        """
+        Best-effort extraction of downstream feature order.
+
+        Priority:
+          1) explicit `modalities_config.downstream_features[mod_name]`
+          2) `extras["feature_groupings"][mod_name]` (if present)
+        """
+        if mod_name in self.downstream_features:
+            order = self.downstream_features[mod_name]
+            if len(order) != data_last_dim:
+                logger.warning(
+                    f"[feature_mapping] downstream_features['{mod_name}'] length "
+                    f"({len(order)}) != tensor last-dim ({data_last_dim}). "
+                    "Proceeding anyway based on name lookup."
+                )
+            return order
+
+        fg = extras.get("feature_groupings")
+        # Depending on DataLoader collation, this might be a dict or a list[dict].
+        if isinstance(fg, dict) and mod_name in fg:
+            return fg[mod_name]
+        if isinstance(fg, list) and fg:
+            if isinstance(fg[0], dict) and mod_name in fg[0]:
+                return fg[0][mod_name]
+
+        return None
+
+    def _align_modality_features(
+        self,
+        mod_name: str,
+        data: torch.Tensor,
+        extras: Dict[str, Any],
+    ) -> tuple[torch.Tensor, bool]:
+        """
+        Align downstream modality feature channels to pretrained channel order.
+
+        Returns:
+          - aligned: tensor shaped like (B, T, F_pretrained)
+          - matched_any: whether at least one downstream channel matched a
+            pretrained channel.
+        """
+        # Explicit mapping (downstream feature channel -> pretrained feature).
+        # If a downstream variable doesn't appear in this mapping, we ignore it.
+        explicit_feature_map = self.feature_mapping.get(mod_name) or {}
+
+        pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+        pretrained_feature_order = CROPFM_PRETRAINED_MODALITIES.get(pretrain_name)
+        if not pretrained_feature_order:
+            return data, False
+
+        pretrained_to_idx = {
+            feat_name: i for i, feat_name in enumerate(pretrained_feature_order)
+        }
+
+        B, T, _ = data.shape
+        aligned = torch.zeros(
+            (B, T, len(pretrained_feature_order)),
+            dtype=data.dtype,
+            device=data.device,
+        )
+
+        downstream_feature_order = self._extract_downstream_feature_order(
+            mod_name=mod_name,
+            extras=extras,
+            data_last_dim=data.shape[-1],
+        )
+
+        # If we can't determine the downstream channel names:
+        # - allow only when channel counts match exactly (positional alignment)
+        if not downstream_feature_order:
+            if data.shape[-1] == len(pretrained_feature_order):
+                return data, True
+            return aligned, False
+
+        # If no explicit mapping is provided:
+        # - allow only when the modality already matches pretrained length.
+        if not explicit_feature_map:
+            if data.shape[-1] == len(pretrained_feature_order):
+                return data, True
+            return aligned, False
+
+        matched_any = False
+        for down_idx, down_feat_name in enumerate(downstream_feature_order):
+            if down_feat_name not in explicit_feature_map:
+                continue
+            pre_feat_name = explicit_feature_map[down_feat_name]
+            pre_idx = pretrained_to_idx.get(pre_feat_name)
+            if pre_idx is None:
+                continue
+            aligned[..., pre_idx] = data[..., down_idx]
+            matched_any = True
+
+        return aligned, matched_any
 
     def _build_sequence_metadata(self, data_dict, extras):
         B = next(iter(data_dict.values())).shape[0]
@@ -784,26 +894,43 @@ class CropFMBackbonePooled(nn.Module):
     def encode(
         self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
     ) -> torch.Tensor:
-        tokens_list = []
+        tokens_list: List[torch.Tensor] = []
+        x_dict_used: Dict[str, torch.Tensor] = {}
+
         x_dict = self._permute_data(
             x_dict
         )  # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively
+
         for mod_name, data in x_dict.items():
             data = torch.nan_to_num(data, nan=0.0)
 
-            pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+            aligned, matched_any = self._align_modality_features(
+                mod_name=mod_name, data=data, extras=extras
+            )
 
-            # Use adapter if mismatch exists, otherwise use base tokenizer
-            if mod_name in self.adapters:
-                mod_tokens = self.adapters[mod_name](
-                    data, self.tokenizers[pretrain_name]
-                )
-            else:
-                mod_tokens = self.tokenizers[pretrain_name](data)
+            if not matched_any and self.skip_modality_if_no_feature_matches:
+                continue
+
+            pretrain_name = self.modality_mapping.get(mod_name, mod_name)
+            if pretrain_name not in self.tokenizers:
+                # Downstream modality is mapped to a pretrained modality we don't implement.
+                continue
+
+            mod_tokens = self.tokenizers[pretrain_name](aligned)
+            x_dict_used[mod_name] = aligned
             tokens_list.append(mod_tokens)
 
+        if not tokens_list:
+            raise ValueError(
+                "No modalities produced tokens. "
+                "Check modalities_config.modality_mapping (and ensure at least one modality "
+                "has downstream feature names that match the pretrained feature lists)."
+            )
+
         tokens = torch.cat(tokens_list, dim=1)
-        week_idx, is_temp, mod_idx = self._build_sequence_metadata(x_dict, extras)
+        week_idx, is_temp, mod_idx = self._build_sequence_metadata(
+            x_dict_used, extras
+        )
 
         encoded = self.encoder(
             tokens, week_indices=week_idx, is_temporal=is_temp, modality_indices=mod_idx

@@ -5,24 +5,33 @@ defaults:
   - override /trainer: lightning_fm
   - _self_
 
-
 model:
   modalities_config:
     modality_dims:
       meteo: 6  # 6 vars in finetuning data
-      soil: 2   # 2 vars in finetuning data
       fpar: 1  # just fpar
-      ndvi: 1   # new modality
-      soil_moisture: 1   # new modality
 
     modality_mapping:
       meteo: agera5
-      soil: soil
       fpar: fapar
-      ndvi: sentinel2
 
     temporal_modalities:
       - meteo
       - fpar
-      - ndvi
-      - soil_moisture
+
+    # Explicit channel/band mapping for partial variable matching.
+    # Any downstream channel not listed here is ignored (left as 0 in
+    # pretrained feature space, and if nothing matches we skip the modality).
+    downstream_features:
+      meteo: ["tmin", "tmax", "tavg", "prec", "cwb", "rad"]
+      fpar: ["fpar"]
+
+    feature_mapping:
+      meteo:
+        tmin: "Temperature_Air_2m_Min_24h"
+        tmax: "Temperature_Air_2m_Max_24h"
+        tavg: "Temperature_Air_2m_Mean_24h"
+        prec: "Precipitation_Flux"
+        rad: "Solar_Radiation_Flux"
+      fpar:
+        fpar: "FAPAR"

@@ -1,9 +1,12 @@
 # @package _global_
 defaults:
-  - _base/breizhcrop
-  - override /model: cropfm
+  - _base/africa
+  - override /model: cropfm_adapter
   - override /trainer: lightning_fm
   - _self_
+
+dataset:
+  country: southsudan
 
 model:
   modalities_config:

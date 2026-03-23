@@ -35,7 +35,7 @@ KEY_CROP_SEASON = "crop_season"
 SOIL_PROPERTIES = ["awc", "bulk_density"]
 LOCATION_PROPERTIES = ["latitude", "longitude"]
 TIME_SERIES_INPUTS = {
-    "meteo": ["tmin", "tmax", "tavg", "prec", "cwb", "rad"],
+    "meteo": ["tmin", "tmax", "tavg", "prec", "cwb", "rad"], # cwb -> climate water balance (prec - evapotranspiration), rad -> solar radiation
     "fpar": ["fpar"],
     "ndvi": ["ndvi"],
     "soil_moisture": ["ssm"],
@@ -976,8 +976,8 @@ class CYBenchYieldDataset(BaseCropDataset):
             "eos_date",
             "cutoff_date",
             "season_window_length",
-            "latitude",
-            "longitude",
+            # "latitude",
+            # "longitude",
         ]
         x_dict: Dict[str, Any] = {
             k: v for k, v in sample.items() if k not in feature_keys_to_exclude
