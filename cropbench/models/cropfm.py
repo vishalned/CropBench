@@ -66,6 +66,84 @@ CROPFM_PRETRAINED_MODALITIES = {
     ],
 }
 
+
+def lat_lon_degrees_to_encoded_coordinates_tensor(
+    lat_deg: torch.Tensor, lon_deg: torch.Tensor
+) -> torch.Tensor:
+    """
+    Latitude/longitude in degrees -> (lon_sin, lon_cos, lat_sin, lat_cos), matching
+    ``CROPFM_PRETRAINED_MODALITIES['encoded_coordinates']`` channel order.
+    """
+    lat_rad = lat_deg * (math.pi / 180.0)
+    lon_rad = lon_deg * (math.pi / 180.0)
+    return torch.stack(
+        [
+            torch.sin(lon_rad),
+            torch.cos(lon_rad),
+            torch.sin(lat_rad),
+            torch.cos(lat_rad),
+        ],
+        dim=-1,
+    )
+
+
+def gather_lat_lon_from_extras(
+    extras: Any,
+    lat_key: str,
+    lon_key: str,
+    batch_size: int,
+    device: torch.device,
+) -> Optional[tuple[torch.Tensor, torch.Tensor]]:
+    """
+    Collect batched latitude/longitude (degrees) from extras.
+
+    Supports ``extras`` as a dict of batched tensors (typical after default
+    ``torch.utils.data.default_collate``) or a ``list[dict]`` of per-sample
+    metadata (e.g. uncollated extras).
+    """
+    if extras is None:
+        return None
+
+    if isinstance(extras, list):
+        if len(extras) != batch_size:
+            logger.debug(
+                "extras list length {} != batch size {}; skipping lat/lon from extras",
+                len(extras),
+                batch_size,
+            )
+            return None
+        try:
+            lats = [float(e[lat_key]) for e in extras]
+            lons = [float(e[lon_key]) for e in extras]
+        except (KeyError, TypeError, ValueError):
+            return None
+        lat_t = torch.tensor(lats, device=device, dtype=torch.float32)
+        lon_t = torch.tensor(lons, device=device, dtype=torch.float32)
+        return lat_t, lon_t
+
+    if isinstance(extras, dict):
+        if lat_key not in extras or lon_key not in extras:
+            return None
+        lat = extras[lat_key]
+        lon = extras[lon_key]
+        if isinstance(lat, torch.Tensor) and isinstance(lon, torch.Tensor):
+            lat_t = lat.to(device=device, dtype=torch.float32).reshape(-1)
+            lon_t = lon.to(device=device, dtype=torch.float32).reshape(-1)
+        else:
+            lat_t = torch.as_tensor(lat, dtype=torch.float32, device=device).reshape(-1)
+            lon_t = torch.as_tensor(lon, dtype=torch.float32, device=device).reshape(-1)
+        if lat_t.shape[0] != batch_size:
+            logger.debug(
+                "extras lat/lon length {} != batch size {}; skipping lat/lon from extras",
+                lat_t.shape[0],
+                batch_size,
+            )
+            return None
+        return lat_t, lon_t
+
+    return None
+
+
 def get_sinusoid_encoding_table(
     positions: int | List[int],
     d_hid: int,
@@ -427,6 +505,17 @@ class CropFMBackbonePooled(nn.Module):
         self.skip_modality_if_no_feature_matches: bool = bool(
             self.modalities_config.get("skip_modality_if_no_feature_matches", True)
         )
+
+        # Optional: build ``encoded_coordinates`` from extras (e.g. latitude/longitude
+        # fields on datasets that expose them in ``extras`` but not as ``x_dict``).
+        self.extras_latlon_mapping: Optional[Dict[str, str]] = None
+        _elm = self.modalities_config.get("extras_latlon_mapping")
+        if _elm:
+            self.extras_latlon_mapping = {
+                "modality_name": str(_elm["modality_name"]),
+                "latitude_key": str(_elm.get("latitude_key", "latitude")),
+                "longitude_key": str(_elm.get("longitude_key", "longitude")),
+            }
 
         # 2. Setup Tokenizer & Adapters
         # We define the tokenizers using PRETRAINED dimensions
@@ -841,6 +930,34 @@ class CropFMBackbonePooled(nn.Module):
 
         return aligned, matched_any
 
+    def _inject_encoded_coordinates_from_extras(
+        self,
+        x_dict: Dict[str, torch.Tensor],
+        extras: Any,
+    ) -> Dict[str, torch.Tensor]:
+        if self.extras_latlon_mapping is None:
+            return x_dict
+        cfg = self.extras_latlon_mapping
+        mod_name = cfg["modality_name"]
+        lat_key = cfg["latitude_key"]
+        lon_key = cfg["longitude_key"]
+
+        if not x_dict:
+            return x_dict
+        first = next(iter(x_dict.values()))
+        B = first.shape[0]
+        device = first.device
+
+        gathered = gather_lat_lon_from_extras(extras, lat_key, lon_key, B, device)
+        if gathered is None:
+            return x_dict
+        lats, lons = gathered
+        enc = lat_lon_degrees_to_encoded_coordinates_tensor(lats, lons)
+        enc = enc.to(dtype=first.dtype)
+        out = dict(x_dict)
+        out[mod_name] = enc
+        return out
+
     def _build_sequence_metadata(self, data_dict, extras):
         B = next(iter(data_dict.values())).shape[0]
         N_total = sum([t.shape[1] for t in data_dict.values()])
@@ -892,11 +1009,12 @@ class CropFMBackbonePooled(nn.Module):
         return x_dict
 
     def encode(
-        self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
+        self, x_dict: Dict[str, torch.Tensor], extras: Any
     ) -> torch.Tensor:
         tokens_list: List[torch.Tensor] = []
         x_dict_used: Dict[str, torch.Tensor] = {}
 
+        x_dict = self._inject_encoded_coordinates_from_extras(x_dict, extras)
         x_dict = self._permute_data(
             x_dict
         )  # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively

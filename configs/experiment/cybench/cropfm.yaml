@@ -35,3 +35,13 @@ model:
         rad: "Solar_Radiation_Flux"
       fpar:
         fpar: "FAPAR"
+
+    # Optional: build ``encoded_coordinates`` (lon_sin, lon_cos, lat_sin, lat_cos) from
+    # ``extras`` when ``extras_latlon_mapping`` is set and extras contain the keys
+    # (e.g. CYBench ``latitude`` / ``longitude``). Add matching entries to
+    # ``modality_dims`` and ``modality_mapping`` (e.g. geo: 4, geo: encoded_coordinates)
+    # and keep that modality out of ``temporal_modalities``.
+    # extras_latlon_mapping:
+    #   modality_name: geo
+    #   latitude_key: latitude
+    #   longitude_key: longitude
