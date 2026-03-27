@@ -8,12 +8,73 @@ import torch
 from hydra.utils import instantiate
 from omegaconf import DictConfig
 from torch.utils.data import DataLoader
+from torchmetrics import MetricCollection
+from torchmetrics.classification import MulticlassAccuracy
+from torchmetrics.regression import MeanAbsoluteError, MeanSquaredError, R2Score
 
 from cropbench.training.utils import apply_preprocessing
 from cropbench.training.metrics import get_default_metrics
 from cropbench.datasets import CYBenchYieldDataset
 from cropbench.models import CropFMBackbonePooled
 from cropbench.MODALITY_ROLES import MODALITY_ROLES
+
+
+def _prep_regression_preds_targets(
+    logits: torch.Tensor, y: torch.Tensor
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Flatten (B, 1) predictions/targets to (B,) for metric updates."""
+    pred = logits.detach().float()
+    tgt = y.detach().float()
+    if pred.dim() > 1 and pred.size(-1) == 1:
+        pred = pred.squeeze(-1)
+    if tgt.dim() > 1:
+        tgt = tgt.squeeze(-1)
+    return pred, tgt
+
+
+def _regression_metric_collection() -> MetricCollection:
+    """
+    Full-dataset (epoch) regression metrics.
+
+    Averaging per-batch R² is not the global R²; TorchMetrics accumulates
+    residuals and totals correctly across batches.
+    """
+    return MetricCollection(
+        {
+            "mse": MeanSquaredError(squared=True),
+            "rmse": MeanSquaredError(squared=False),
+            "mae": MeanAbsoluteError(),
+            "r2": R2Score(),
+        }
+    )
+
+
+def _infer_num_classes(backbone: torch.nn.Module) -> int:
+    nc = getattr(backbone, "num_classes", None)
+    if nc is None:
+        raise ValueError(
+            "Classification requires backbone.num_classes to be set for epoch metrics."
+        )
+    return int(nc)
+
+
+def _classification_metric_collection(num_classes: int) -> MetricCollection:
+    """
+    Full-dataset (epoch) classification metrics.
+
+    Mean of per-batch accuracies can differ from global accuracy when batch
+    sizes differ; MulticlassAccuracy accumulates correct/total across batches.
+    """
+    top_k = max(1, min(3, int(num_classes)))
+    return MetricCollection(
+        {
+            "accuracy": MulticlassAccuracy(num_classes=num_classes),
+            "top3_accuracy": MulticlassAccuracy(
+                num_classes=num_classes, top_k=top_k
+            ),
+        }
+    )
+
 
 # lets define a new timeseriesdatamodule
 
@@ -137,8 +198,15 @@ class SequenceLightningModule(pl.LightningModule):
         self.metrics = get_default_metrics(task_type)
         if task_type == "regression":
             self.loss_fn = torch.nn.MSELoss()
+            self.train_reg_metrics = _regression_metric_collection()
+            self.val_reg_metrics = _regression_metric_collection()
+            self.test_reg_metrics = _regression_metric_collection()
         else:
             self.loss_fn = torch.nn.CrossEntropyLoss()
+            nc = _infer_num_classes(backbone)
+            self.train_cls_metrics = _classification_metric_collection(nc)
+            self.val_cls_metrics = _classification_metric_collection(nc)
+            self.test_cls_metrics = _classification_metric_collection(nc)
 
     def forward(
         self,
@@ -162,21 +230,76 @@ class SequenceLightningModule(pl.LightningModule):
 
         if self.task_type == "regression":
             loss = self.loss_fn(logits, y.float())
+            pred, tgt = _prep_regression_preds_targets(logits, y)
+            if stage == "train":
+                self.train_reg_metrics.update(pred, tgt)
+            elif stage == "val":
+                self.val_reg_metrics.update(pred, tgt)
+            elif stage == "test":
+                self.test_reg_metrics.update(pred, tgt)
         else:
             loss = self.loss_fn(logits, y.long())
-
-        # Compute metrics
-        for name, fn in self.metrics.items():
-            value = fn(logits.detach(), y.detach())
-            self.log(
-                f"{stage}_{name}",
-                value,
-                prog_bar=(stage != "train"),
-                on_step=False,
-                on_epoch=True,
-            )
+            tgt = y.detach().long()
+            if tgt.dim() > 1:
+                tgt = tgt.squeeze(-1)
+            if stage == "train":
+                self.train_cls_metrics.update(logits.detach(), tgt)
+            elif stage == "val":
+                self.val_cls_metrics.update(logits.detach(), tgt)
+            elif stage == "test":
+                self.test_cls_metrics.update(logits.detach(), tgt)
 
         return loss
+
+    def _log_reg_epoch_metrics(self, stage: str) -> None:
+        if self.task_type != "regression":
+            return
+        coll = {
+            "train": self.train_reg_metrics,
+            "val": self.val_reg_metrics,
+            "test": self.test_reg_metrics,
+        }[stage]
+        out = coll.compute()
+        for k, v in out.items():
+            self.log(
+                f"{stage}_{k}",
+                v,
+                prog_bar=(stage != "train" and k == "rmse"),
+                on_epoch=True,
+                on_step=False,
+            )
+        coll.reset()
+
+    def _log_cls_epoch_metrics(self, stage: str) -> None:
+        if self.task_type != "classification":
+            return
+        coll = {
+            "train": self.train_cls_metrics,
+            "val": self.val_cls_metrics,
+            "test": self.test_cls_metrics,
+        }[stage]
+        out = coll.compute()
+        for k, v in out.items():
+            self.log(
+                f"{stage}_{k}",
+                v,
+                prog_bar=(stage != "train" and k == "accuracy"),
+                on_epoch=True,
+                on_step=False,
+            )
+        coll.reset()
+
+    def on_train_epoch_end(self) -> None:
+        self._log_reg_epoch_metrics("train")
+        self._log_cls_epoch_metrics("train")
+
+    def on_validation_epoch_end(self) -> None:
+        self._log_reg_epoch_metrics("val")
+        self._log_cls_epoch_metrics("val")
+
+    def on_test_epoch_end(self) -> None:
+        self._log_reg_epoch_metrics("test")
+        self._log_cls_epoch_metrics("test")
 
     def training_step(self, batch, batch_idx: int) -> torch.Tensor:
         return self._step(batch, "train")
@@ -221,8 +344,15 @@ class FMLightningModule(pl.LightningModule):
         self.metrics = get_default_metrics(task_type)
         if task_type == "regression":
             self.loss_fn = torch.nn.MSELoss()
+            self.train_reg_metrics = _regression_metric_collection()
+            self.val_reg_metrics = _regression_metric_collection()
+            self.test_reg_metrics = _regression_metric_collection()
         else:
             self.loss_fn = torch.nn.CrossEntropyLoss()
+            nc = _infer_num_classes(backbone)
+            self.train_cls_metrics = _classification_metric_collection(nc)
+            self.val_cls_metrics = _classification_metric_collection(nc)
+            self.test_cls_metrics = _classification_metric_collection(nc)
 
     def forward(
         self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
@@ -247,20 +377,76 @@ class FMLightningModule(pl.LightningModule):
 
         if self.task_type == "regression":
             loss = self.loss_fn(logits, y.float())
+            pred, tgt = _prep_regression_preds_targets(logits, y)
+            if stage == "train":
+                self.train_reg_metrics.update(pred, tgt)
+            elif stage == "val":
+                self.val_reg_metrics.update(pred, tgt)
+            elif stage == "test":
+                self.test_reg_metrics.update(pred, tgt)
         else:
             loss = self.loss_fn(logits, y.long())
-
-        for name, fn in self.metrics.items():
-            value = fn(logits.detach(), y.detach())
-            self.log(
-                f"{stage}_{name}",
-                value,
-                prog_bar=(stage != "train"),
-                on_step=False,
-                on_epoch=True,
-            )
+            tgt = y.detach().long()
+            if tgt.dim() > 1:
+                tgt = tgt.squeeze(-1)
+            if stage == "train":
+                self.train_cls_metrics.update(logits.detach(), tgt)
+            elif stage == "val":
+                self.val_cls_metrics.update(logits.detach(), tgt)
+            elif stage == "test":
+                self.test_cls_metrics.update(logits.detach(), tgt)
 
         return loss
+
+    def _log_reg_epoch_metrics(self, stage: str) -> None:
+        if self.task_type != "regression":
+            return
+        coll = {
+            "train": self.train_reg_metrics,
+            "val": self.val_reg_metrics,
+            "test": self.test_reg_metrics,
+        }[stage]
+        out = coll.compute()
+        for k, v in out.items():
+            self.log(
+                f"{stage}_{k}",
+                v,
+                prog_bar=(stage != "train" and k == "rmse"),
+                on_epoch=True,
+                on_step=False,
+            )
+        coll.reset()
+
+    def _log_cls_epoch_metrics(self, stage: str) -> None:
+        if self.task_type != "classification":
+            return
+        coll = {
+            "train": self.train_cls_metrics,
+            "val": self.val_cls_metrics,
+            "test": self.test_cls_metrics,
+        }[stage]
+        out = coll.compute()
+        for k, v in out.items():
+            self.log(
+                f"{stage}_{k}",
+                v,
+                prog_bar=(stage != "train" and k == "accuracy"),
+                on_epoch=True,
+                on_step=False,
+            )
+        coll.reset()
+
+    def on_train_epoch_end(self) -> None:
+        self._log_reg_epoch_metrics("train")
+        self._log_cls_epoch_metrics("train")
+
+    def on_validation_epoch_end(self) -> None:
+        self._log_reg_epoch_metrics("val")
+        self._log_cls_epoch_metrics("val")
+
+    def on_test_epoch_end(self) -> None:
+        self._log_reg_epoch_metrics("test")
+        self._log_cls_epoch_metrics("test")
 
     def on_train_epoch_start(self) -> None:
         warmup_epochs = self.cfg.trainer.warmup_epochs

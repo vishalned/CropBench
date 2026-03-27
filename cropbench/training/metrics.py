@@ -121,6 +121,11 @@ def get_default_metrics(task: TaskType) -> Dict[str, Callable]:
     Return a dictionary of metric name -> callable for a given task type.
 
     The call signature is always (preds_or_outputs, targets) -> scalar tensor.
+
+    For PyTorch Lightning training, ``SequenceLightningModule`` and
+    ``FMLightningModule`` compute **epoch-level (global)** metrics via
+    TorchMetrics (correct pooled accuracy / R² across batches). These callables
+    remain useful for scripts and per-batch debugging.
     """
     if task == "regression":
         return {
