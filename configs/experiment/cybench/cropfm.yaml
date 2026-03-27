@@ -10,10 +10,12 @@ model:
     modality_dims:
       meteo: 6  # 6 vars in finetuning data
       fpar: 1  # just fpar
+      geo: 4
 
     modality_mapping:
       meteo: agera5
       fpar: fapar
+      geo: encoded_coordinates
 
     temporal_modalities:
       - meteo
@@ -41,7 +43,7 @@ model:
     # (e.g. CYBench ``latitude`` / ``longitude``). Add matching entries to
     # ``modality_dims`` and ``modality_mapping`` (e.g. geo: 4, geo: encoded_coordinates)
     # and keep that modality out of ``temporal_modalities``.
-    # extras_latlon_mapping:
-    #   modality_name: geo
-    #   latitude_key: latitude
-    #   longitude_key: longitude
+    extras_latlon_mapping:
+      modality_name: geo
+      latitude_key: latitude
+      longitude_key: longitude
