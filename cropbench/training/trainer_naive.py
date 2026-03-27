@@ -3,7 +3,7 @@ Naive baseline training script for CropBench.
 
 Uses Hydra config (`configs/config.yaml`) and supports:
 - Datasets: breizhcrop, phenology, yieldmapping (more can be added later).
-- Models: random forest, XGBoost, phenology GDD, yield linear trend.
+- Models: random forest, XGBoost, phenology GDD / mean, yield linear trend.
 
 Deep models (LSTM / Transformer) are handled by a separate Lightning-based script.
 """
