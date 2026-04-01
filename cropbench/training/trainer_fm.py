@@ -65,6 +65,7 @@ def train_fm(cfg: DictConfig) -> None:
             for k, v in test_results[0].items()
         }
         metrics_payload = {
+            "seed": int(cfg.seed),
             "dataset_target": str(cfg.dataset._target_),
             "model_target": str(cfg.model._target_),
             "task_type": str(cfg.task_type),

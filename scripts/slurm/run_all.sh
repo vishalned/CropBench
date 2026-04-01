@@ -2,7 +2,7 @@
 
 #SBATCH --job-name=run_presto_baselines
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.err
 #SBATCH --ntasks=1
 #SBATCH --mem=64G
 #SBATCH --partition=rome

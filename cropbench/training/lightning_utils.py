@@ -51,11 +51,20 @@ def _regression_metric_collection() -> MetricCollection:
 
 def _infer_num_classes(backbone: torch.nn.Module) -> int:
     nc = getattr(backbone, "num_classes", None)
-    if nc is None:
-        raise ValueError(
-            "Classification requires backbone.num_classes to be set for epoch metrics."
-        )
-    return int(nc)
+    if nc is not None:
+        return int(nc)
+
+    # Some backbones (e.g. CropFMBackbonePooled) do not expose num_classes
+    # directly but do have a final classification head.
+    head = getattr(backbone, "head", None)
+    out_features = getattr(head, "out_features", None)
+    if out_features is not None:
+        return int(out_features)
+
+    raise ValueError(
+        "Classification requires a class count; set backbone.num_classes or provide "
+        "a head with out_features."
+    )
 
 
 def _classification_metric_collection(num_classes: int) -> MetricCollection:

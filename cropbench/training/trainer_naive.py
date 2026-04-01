@@ -80,10 +80,12 @@ def train_naive(cfg: DictConfig) -> None:
 
     # Save metrics to JSON (one file per Hydra run directory)
     metrics_payload = {
+        "seed": int(cfg.seed),
         "dataset_target": str(cfg.dataset._target_),
         "model_target": str(cfg.model._target_),
         "task_type": str(cfg.task_type),
         "model_type": str(cfg.model_type),
+        "trainer": "naive",
         "metrics": {k: float(v.item()) for k, v in results.items()},
     }
     with open("metrics.json", "w") as f:

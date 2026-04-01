@@ -2,7 +2,7 @@
 
 #SBATCH --job-name=cropfm
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cropfm_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cropfm_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/cropfm_%j.err
 #SBATCH --ntasks=1
 #SBATCH --mem=64G
 #SBATCH --partition=rome
