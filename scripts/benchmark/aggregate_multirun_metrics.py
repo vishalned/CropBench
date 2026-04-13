@@ -6,6 +6,9 @@ Typical layout:
   multirun/YYYY-MM-DD/HH-MM-SS/0/metrics.json
   multirun/.../seed=42/metrics.json
 
+Hydra job dirs are detected via a sibling .hydra folder; jobs without metrics.json are listed
+in failed_runs.csv (missing_metrics), and unreadable JSON as invalid_json.
+
 Each metrics.json is expected to include seed (written by train_* scripts), dataset_target,
 model_target, trainer, and metrics (flat dict for Lightning, or naive metrics).
 """
@@ -15,10 +18,15 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, stdev
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
+
+# Hydra multirun: .../HH-MM-SS/<job>/.hydra — job is a numeric index or seed=...
+_TIME_DIR = re.compile(r"^\d{2}-\d{2}-\d{2}$")
+_JOB_NAME = re.compile(r"^\d+$|^seed=.+$")
 
 
 def _flatten_metrics(obj: Dict[str, Any]) -> Dict[str, Any]:
@@ -37,18 +45,77 @@ def find_metrics_files(root: Path) -> List[Path]:
     return sorted(root.rglob("metrics.json"))
 
 
-def load_rows(paths: List[Path]) -> List[Dict[str, Any]]:
+def is_hydra_job_dir(path: Path) -> bool:
+    """True if path looks like a Hydra job output dir (time sweep / job index)."""
+    if not path.is_dir():
+        return False
+    if not (path / ".hydra").is_dir():
+        return False
+    if not _TIME_DIR.match(path.parent.name):
+        return False
+    return bool(_JOB_NAME.match(path.name))
+
+
+def find_hydra_job_dirs(root: Path) -> List[Path]:
+    """Discover job dirs by finding .hydra folders (avoids scanning unrelated trees)."""
+    job_dirs: set[Path] = set()
+    for hydra in root.rglob(".hydra"):
+        if not hydra.is_dir():
+            continue
+        job = hydra.parent
+        if is_hydra_job_dir(job):
+            job_dirs.add(job.resolve())
+    return sorted(job_dirs)
+
+
+def load_rows(paths: List[Path]) -> Tuple[List[Dict[str, Any]], List[Tuple[Path, str]]]:
     rows: List[Dict[str, Any]] = []
+    invalid: List[Tuple[Path, str]] = []
     for p in paths:
         try:
             obj = json.loads(p.read_text())
         except (json.JSONDecodeError, OSError) as e:
             print(f"Skip {p}: {e}")
+            invalid.append((p.resolve(), str(e)))
             continue
         flat = _flatten_metrics(obj)
         flat["metrics_json_path"] = str(p.resolve())
         rows.append(flat)
-    return rows
+    return rows, invalid
+
+
+def collect_failed_runs(
+    job_dirs: List[Path], invalid_json: List[Tuple[Path, str]]
+) -> List[Dict[str, str]]:
+    """Runs with no metrics.json (under discovered Hydra jobs) or unreadable JSON."""
+    failed: List[Dict[str, str]] = []
+    seen_run: set[str] = set()
+    for d in job_dirs:
+        m = d / "metrics.json"
+        if not m.is_file():
+            key = str(d.resolve())
+            seen_run.add(key)
+            failed.append(
+                {
+                    "run_path": key,
+                    "reason": "missing_metrics",
+                    "detail": "",
+                }
+            )
+    for p, err in invalid_json:
+        run = str(p.parent.resolve())
+        if run in seen_run:
+            continue
+        seen_run.add(run)
+        failed.append(
+            {
+                "run_path": run,
+                "reason": "invalid_json",
+                "detail": err,
+            }
+        )
+    failed.sort(key=lambda r: (r["run_path"], r["reason"]))
+    return failed
 
 
 def infer_group_key(row: Dict[str, Any]) -> str:
@@ -115,28 +182,6 @@ def write_markdown_table(path: Path, rows: List[Dict[str, Any]], max_cols: int =
     path.write_text("\n".join(lines) + "\n")
 
 
-def try_plot(summary_rows: List[Dict[str, Any]], out_path: Path) -> None:
-    try:
-        import matplotlib.pyplot as plt
-    except ImportError:
-        print("matplotlib not installed; skip plot.")
-        return
-    # Pick first metric_*_mean column for a simple bar chart
-    mean_keys = [k for k in summary_rows[0] if k.endswith("_mean")][:1]
-    if not mean_keys:
-        return
-    mk = mean_keys[0]
-    labels = [r["group"][:40] for r in summary_rows]
-    vals = [float(r[mk]) for r in summary_rows]
-    plt.figure(figsize=(10, max(4, len(labels) * 0.25)))
-    plt.barh(labels, vals)
-    plt.xlabel(mk)
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=120)
-    plt.close()
-    print(f"Wrote plot: {out_path}")
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -152,32 +197,54 @@ def main() -> None:
         default=Path("analysis/benchmark_results"),
         help="Output directory for CSV/MD",
     )
-    ap.add_argument(
-        "--plot",
-        action="store_true",
-        help="If matplotlib is available, write a simple bar chart PNG",
-    )
     args = ap.parse_args()
 
     roots = args.roots
     if not roots:
         roots = [Path("multirun"), Path("outputs")]
     paths: List[Path] = []
+    job_dirs: List[Path] = []
     for root in roots:
         if root.is_dir():
             paths.extend(find_metrics_files(root))
+            job_dirs.extend(find_hydra_job_dirs(root))
         else:
             print(f"Skip missing root: {root}")
     paths = sorted(set(paths))
+    job_dirs = sorted(set(job_dirs))
     print(f"Found {len(paths)} metrics.json under {len(roots)} root(s)")
-    if not paths:
-        print("No metrics.json files. Run training first or pass --root /path/to/multirun")
-        return
-    rows = load_rows(paths)
-    print(f"Loaded {len(rows)} JSON records")
+    print(f"Found {len(job_dirs)} Hydra job director(ies) (via .hydra)")
+
+    rows, invalid_json = load_rows(paths)
+    failed = collect_failed_runs(job_dirs, invalid_json)
+    n_missing = sum(1 for f in failed if f["reason"] == "missing_metrics")
+    n_bad = sum(1 for f in failed if f["reason"] == "invalid_json")
+    print(f"Loaded {len(rows)} JSON records; failed runs: {len(failed)} ({n_missing} missing metrics.json, {n_bad} invalid JSON)")
 
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    if failed:
+        write_csv(out_dir / "failed_runs.csv", failed)
+        print(f"Wrote: {out_dir / 'failed_runs.csv'}")
+        _max_print = 50
+        for i, f in enumerate(failed):
+            if i >= _max_print:
+                print(f"  ... and {len(failed) - _max_print} more (see failed_runs.csv)")
+                break
+            detail = f.get("detail") or ""
+            if detail:
+                print(f"  FAILED [{f['reason']}] {f['run_path']}: {detail[:200]}")
+            else:
+                print(f"  FAILED [{f['reason']}] {f['run_path']}")
+
+    if not paths and not failed:
+        print("No metrics.json files and no Hydra job dirs. Run training first or pass --root /path/to/multirun")
+        return
+
+    if not rows:
+        print("No valid metrics rows; only failed_runs.csv was written (if any).")
+        return
 
     write_csv(out_dir / "all_runs.csv", rows)
     write_markdown_table(out_dir / "all_runs.md", rows)
@@ -188,9 +255,6 @@ def main() -> None:
 
     print(f"Wrote: {out_dir / 'all_runs.csv'}")
     print(f"Wrote: {out_dir / 'summary_by_dataset_model.csv'}")
-
-    if args.plot:
-        try_plot(summary, out_dir / "summary_bars.png")
 
 
 if __name__ == "__main__":
