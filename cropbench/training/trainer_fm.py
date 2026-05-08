@@ -10,13 +10,16 @@ from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
     FMLightningModule,
 )
+from pytorch_lightning.callbacks import RichProgressBar
 
+
+torch.set_float32_matmul_precision('high')
 
 def train_fm(cfg: DictConfig) -> None:
     """
     Train a foundation-model style backbone.
     """
-    pl.seed_everything(cfg.seed)
+    pl.seed_everything(cfg.seed, workers=True)
 
     # # Data
     dm = TimeSeriesDataModule(cfg)
@@ -52,6 +55,9 @@ def train_fm(cfg: DictConfig) -> None:
         accelerator=cfg.trainer.accelerator,
         devices=cfg.trainer.devices,
         log_every_n_steps=cfg.trainer.log_every_n_steps,
+        callbacks=[RichProgressBar(
+            leave=True,
+        )],
     )
 
     # Fit + test
@@ -68,6 +74,7 @@ def train_fm(cfg: DictConfig) -> None:
             "seed": int(cfg.seed),
             "dataset_target": str(cfg.dataset._target_),
             "model_target": str(cfg.model._target_),
+            "pretrained_ckpt_path": str(cfg.model.pretrained_ckpt_path),
             "task_type": str(cfg.task_type),
             "trainer": "lightning_fm",
             "metrics": flat_metrics,

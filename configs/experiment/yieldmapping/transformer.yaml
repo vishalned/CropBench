@@ -5,3 +5,16 @@ defaults:
   - override /trainer: lightning_nn
   - _self_
 
+
+seed: 42
+task: regression
+preprocessing:
+  spatial:
+    use_spatial_flatten: false
+  temporal:
+    use_temporal_freq: weekly # weekly
+    use_temporal_strategy: mean
+  normalize:
+    use_normalize: true
+    scale_factor: null
+    force_recompute: true # set to true to recompute the stats

@@ -1,0 +1,4 @@
+_target_: cropbench.datasets.CropHarvestDataset
+root_dir: /gpfs/work4/0/prjs1788/CropBench/data/cropharvest/
+country: null
+country_shapefile: extras/country_shapefile/

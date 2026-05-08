@@ -13,7 +13,6 @@ log_every_n_steps: 50
 # warmup here is :
 # stage 1: unfreeze the tokenizer and head for 10 epochs
 # stage 2: unfreeze the encoder for the rest of the epochs
-# if warmup_epochs is 0, then we skip the warmup and finetune the model from the start
 # if warmup_epochs is 0, then we only use stage1 and unfreeze everything
 warmup_epochs: 10
 

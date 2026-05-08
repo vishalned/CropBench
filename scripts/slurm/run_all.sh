@@ -1,8 +1,8 @@
 #!/bin/bash
 
-#SBATCH --job-name=run_presto_baselines
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_presto_baselines_%j.err
+#SBATCH --job-name=run_breizhcrop_rf
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_breizhcrop_rf_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_breizhcrop_rf_%j.err
 #SBATCH --ntasks=1
 #SBATCH --mem=64G
 #SBATCH --partition=rome
@@ -35,9 +35,10 @@ EXPERIMENTS=(
     # "yieldmapping/transformer"
     # "yieldmapping/cropfm"
     # "cybench/presto"
-    "phenology/presto"
+    # "phenology/presto"
     # "cybench/presto_adapter"
-    # "breizhcrop/cropfm"
+    "breizhcrop/rf"
+    # "yieldmapping/cropfm"
     # "phenology/cropfm"
 )
 

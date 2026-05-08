@@ -5,10 +5,10 @@ defaults:
   - override /trainer: lightning_fm
   - _self_
 
-preprocessing:
-  temporal:
-    use_temporal_freq: monthly
-    use_temporal_strategy: mean
+# preprocessing:
+#   temporal:
+#     use_temporal_freq: weekly
+#     use_temporal_strategy: mean
 
 trainer:
   warmup_epochs: 0

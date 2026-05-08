@@ -7,7 +7,7 @@ import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
 from omegaconf import DictConfig
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from torchmetrics import MetricCollection
 from torchmetrics.classification import MulticlassAccuracy
 from torchmetrics.regression import MeanAbsoluteError, MeanSquaredError, R2Score
@@ -77,9 +77,9 @@ def _classification_metric_collection(num_classes: int) -> MetricCollection:
     top_k = max(1, min(3, int(num_classes)))
     return MetricCollection(
         {
-            "accuracy": MulticlassAccuracy(num_classes=num_classes),
+            "accuracy": MulticlassAccuracy(num_classes=num_classes, average='micro'),
             "top3_accuracy": MulticlassAccuracy(
-                num_classes=num_classes, top_k=top_k
+                num_classes=num_classes, top_k=top_k, average='micro'
             ),
         }
     )
@@ -108,6 +108,67 @@ class TimeSeriesDataModule(pl.LightningDataModule):
         self.val_ds = None
         self.test_ds = None
 
+    def _maybe_subsample_split(self, ds, split: str):
+        """
+        Optionally subsample a split according to cfg.subsample.<split>.
+
+        Expected config shape:
+            subsample:
+              train: null  # or int
+              val: null    # or int
+              test: null   # or int
+        """
+        subsample_cfg = getattr(self.cfg, "subsample", None)
+        if subsample_cfg is None:
+            return ds
+
+        max_samples = subsample_cfg.get(split, None)
+        if max_samples is None:
+            return ds
+
+        max_samples = int(max_samples)
+        if max_samples <= 0:
+            raise ValueError(
+                f"Invalid subsample.{split}={max_samples}. Expected a positive integer or null."
+            )
+
+        n_total = len(ds)
+        n_keep = min(max_samples, n_total)
+        if n_keep == n_total:
+            return ds
+
+        # Deterministic split-wise subsampling controlled by cfg.seed.
+        split_seed_offsets = {"train": 0, "val": 1, "test": 2}
+        base_seed = int(getattr(self.cfg, "seed", 42))
+        gen = torch.Generator()
+        gen.manual_seed(base_seed + split_seed_offsets.get(split, 0))
+        indices = torch.randperm(n_total, generator=gen)[:n_keep].tolist()
+        logger.info(
+            "Subsampling '{}' split: {} -> {} samples (cfg.subsample.{})",
+            split,
+            n_total,
+            n_keep,
+            split,
+        )
+        return Subset(ds, indices)
+
+    def _next_wrapped_dataset(self, ds):
+        """Step through known dataset wrappers."""
+        if isinstance(ds, Subset):
+            return ds.dataset
+        if hasattr(ds, "_dataset"):
+            return ds._dataset
+        return None
+
+    def _resolve_dataset_attr(self, ds, attr: str, default: Any) -> Any:
+        """Walk wrappers until an attribute is found."""
+        cur = ds
+        while cur is not None:
+            if hasattr(cur, attr):
+                return getattr(cur, attr)
+            cur = self._next_wrapped_dataset(cur)
+        return default
+
     def setup(self, stage: Optional[str] = None) -> None:
 
         for split in ["train", "val", "test"]:
@@ -121,6 +182,7 @@ class TimeSeriesDataModule(pl.LightningDataModule):
 
             ds = instantiate(self.cfg.dataset, split=split)
             ds = apply_preprocessing(ds, self.cfg, split=split)
+            ds = self._maybe_subsample_split(ds, split)
 
             if split == "train":
                 self.train_ds = ds
@@ -130,19 +192,26 @@ class TimeSeriesDataModule(pl.LightningDataModule):
                 self.test_ds = ds
 
         logger.info(f"Train dataset length: {len(self.train_ds)}")
-        self.num_classes = getattr(self.train_ds, "num_classes", 1)
-        self.sequence_length = getattr(self.train_ds, "sequence_length", 0)
-        self.num_features = getattr(
+        self.num_classes = self._resolve_dataset_attr(self.train_ds, "num_classes", 1)
+        self.sequence_length = self._resolve_dataset_attr(
+            self.train_ds, "sequence_length", 0
+        )
+        self.num_features = self._resolve_dataset_attr(
             self.train_ds, "num_features", 0
-        )  # carried over from the dataset
+        )  # dataset metadata
         self.modality_roles = (
             self._get_modality_roles()
         )  # groupings of features into temporal and static modalities
 
     def _get_modality_roles(self) -> Dict[str, List[str]]:
         base = self.train_ds
-        while hasattr(base, "_dataset"):
-            base = base._dataset
+        while hasattr(base, "_dataset") or isinstance(base, Subset):
+            if hasattr(base, "_dataset"):
+                base = base._dataset
+            elif isinstance(base, Subset):
+                base = base.dataset
+            else:
+                break
             cls_name = type(base).__name__
             if cls_name in MODALITY_ROLES:
                 return MODALITY_ROLES[cls_name]

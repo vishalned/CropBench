@@ -21,7 +21,14 @@ preprocessing:
     force_recompute: false # set to true to recompute the stats
 
 num_workers: 4
-batch_size: 32
-log_level: INFO
+batch_size: 128 # 32
+log_level: DEBUG
 task_type: regression
 model_type: matrix # matrix or sequence, sequence is for GDD or Linear Trend
+
+# Optional split-wise subsampling for Lightning datamodules (NN/FM trainers).
+# Set to integer counts to cap each split, or keep null to use full data.
+subsample:
+  train: null
+  val: null
+  test: null

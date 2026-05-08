@@ -22,7 +22,7 @@ from .normalization import (
     load_dataset_stats,
 )
 from .aggregation import TemporalAggregationDataset, SpatialFlatteningDataset
-from .views import dataset_to_matrix
+from .views import dataset_to_matrix, dataset_to_matrix_dataloader
 from .views import collect_sequences, collect_years_and_targets
 
 __all__ = [
@@ -33,6 +33,7 @@ __all__ = [
     "TemporalAggregationDataset",
     "SpatialFlatteningDataset",
     "dataset_to_matrix",
+    "dataset_to_matrix_dataloader",
     "collect_sequences",
     "collect_years_and_targets",
 ]

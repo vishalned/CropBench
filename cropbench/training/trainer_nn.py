@@ -13,7 +13,7 @@ from cropbench.training.lightning_utils import (
 )
 import json
 from typing import Dict, List
-from pytorch_lightning.callbacks import RichModelSummary
+from pytorch_lightning.callbacks import RichModelSummary, RichProgressBar
 
 
 def _infer_input_size(
@@ -40,7 +40,7 @@ def train_nn(cfg: DictConfig) -> None:
     Train a neural network model.
     """
 
-    pl.seed_everything(cfg.seed)
+    pl.seed_everything(cfg.seed, workers=True)
     # Data
     dm = TimeSeriesDataModule(cfg)
     dm.setup()
@@ -75,7 +75,9 @@ def train_nn(cfg: DictConfig) -> None:
         accelerator=cfg.trainer.accelerator,
         devices=cfg.trainer.devices,
         log_every_n_steps=cfg.trainer.log_every_n_steps,
-        callbacks=[RichModelSummary(max_depth=2)],
+        callbacks=[RichModelSummary(max_depth=2), RichProgressBar(
+            leave=True,
+        )],
     )
 
     # Fit + test

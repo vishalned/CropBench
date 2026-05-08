@@ -1053,6 +1053,9 @@ class CropFMBackbonePooled(nn.Module):
         encoded = self.encoder(
             tokens, week_indices=week_idx, is_temporal=is_temp, modality_indices=mod_idx
         )
+
+        ### testing purposes
+        # return encoded[:, 0, :]
         return encoded.mean(dim=1)
 
     def forward(self, x_dict, extras):

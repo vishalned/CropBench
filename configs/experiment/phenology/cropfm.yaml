@@ -28,4 +28,4 @@ model:
     feature_mapping:
       meteo:
         temperature_2m: "Temperature_Air_2m_Mean_24h"
-        daylight_duration: "Solar_Radiation_Flux"
+        # daylight_duration: "Solar_Radiation_Flux"
