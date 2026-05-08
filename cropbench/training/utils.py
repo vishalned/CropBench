@@ -3,6 +3,7 @@ from cropbench.transforms import (
     TemporalAggregationDataset,
     NormalizedDataset,
     compute_dataset_stats,
+    FeatureSelectionDataset
 )
 from pathlib import Path
 from loguru import logger
@@ -22,6 +23,11 @@ def apply_preprocessing(ds: Dataset, cfg: DictConfig, split: str = "train") -> D
     if spatial_cfg.get("use_spatial_flatten"):
         logger.debug("Applying spatial flattening")
         ds = SpatialFlatteningDataset(ds)
+
+    feature_selection_cfg = cfg.preprocessing.get("feature_selection")
+    if feature_selection_cfg.get("use_feature_selection"):
+        logger.debug(f"Applying feature selection: {dict(feature_selection_cfg)}")
+        ds = FeatureSelectionDataset(ds, features_to_keep=dict(feature_selection_cfg.features_to_keep))
 
     if normalize_cfg.get("use_normalize"):
         logger.debug("Applying normalization (stats computed pre-aggregation)")

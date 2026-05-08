@@ -52,17 +52,17 @@ class CropHarvestDataset(BaseCropDataset):
         )
     """
     def __init__(
-        self, root: str, 
+        self, root_dir: str, 
         country: str = None, 
         country_shapefile: str = None,
         split: str = "train",
         ):
         
-        self.root = root
+        self.root_dir = root_dir
         self.country = country
         self.country_shapefile = country_shapefile
         self.split = split
-        self.dataset = CropHarvest(root, download=False, checksum=False)
+        self.dataset = CropHarvest(self.root_dir, download=False, checksum=False)
         self.band_names = self.dataset.all_bands
         self.labels = self.dataset.labels
         # ---- Resolve optional country geometry ----
@@ -154,6 +154,34 @@ class CropHarvestDataset(BaseCropDataset):
             name: 1 if str(name).lower() == "maize" else 0
             for name in self.class_to_idx.keys()
         }
+
+        # --- SPLIT LOGIC ---
+        # Deterministically shuffle and split into 70% train, 15% val, 15% test
+        shuffled_meta = self.meta_masked.sample(frac=1, random_state=42).reset_index(drop=True)
+        
+        n_samples = len(shuffled_meta)
+        train_end = int(0.7 * n_samples)
+        val_end = int(0.85 * n_samples)
+        
+        if self.split == "train":
+            self.meta_masked = shuffled_meta.iloc[:train_end]
+        elif self.split == "val":
+            self.meta_masked = shuffled_meta.iloc[train_end:val_end]
+        elif self.split == "test":
+            self.meta_masked = shuffled_meta.iloc[val_end:]
+        elif self.split == "all":
+            pass # Keep all data if requested
+        else:
+            raise ValueError(f"Unknown split: {self.split}. Expected one of 'train', 'val', 'test', 'all'.")
+            
+        self.meta_masked = self.meta_masked.reset_index(drop=True)
+        self._indices = self.meta_masked["dataset_idx"].to_numpy(dtype=np.int64)
+        
+        # update labels lookup to match the split
+        self.labels_lookup = {
+            (int(r.sample_index), str(r.sample_dataset)): (float(r.lon), float(r.lat), int(r.is_crop))
+            for r in self.meta_masked.itertuples(index=False)
+        }
         # -----------------------------------
 
 
@@ -170,7 +198,7 @@ class CropHarvestDataset(BaseCropDataset):
         label = self.class_to_idx[global_label_name]
 
         data_grouped = {
-            key: data[:, [self.band_names.index(f) for f in features]]
+            key: data[:, [self.band_names.index(f) for f in features]].transpose(0, 1)
             for key, features in FEATURE_GROUPINGS.items()
         }
 
@@ -200,7 +228,7 @@ class CropHarvestDataset(BaseCropDataset):
 
 if __name__ == "__main__":
     dataset = CropHarvestDataset(
-        root="/gpfs/work4/0/prjs1788/CropBench/data/cropharvest/",
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/cropharvest/",
         country="Kenya",
         country_shapefile="extras/country_shapefile",
         split="train",

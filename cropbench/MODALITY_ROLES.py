@@ -24,4 +24,7 @@ MODALITY_ROLES: Dict[str, Dict[str, List[str]]] = {
         "temporal": ["sentinel2"],
         "static": [],
     },
+    "CropHarvestDataset": {
+        "temporal": ["sentinel2", "sentinel1", "meteo", "elevation", "ndvi"],
+    },
 }

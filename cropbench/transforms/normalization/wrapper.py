@@ -98,10 +98,21 @@ class NormalizedDataset(Dataset):
             x_norm = {}
             for k, v in x.items():
                 if k in stats_per_key:
+                    mean = stats_per_key[k]["mean"]
+                    std = stats_per_key[k]["std"]
+                    
+                    # If we have subsetted the data and have kept_indices
+                    kept = extras.get("_kept_indices", {}).get(k, "all")
+                    if kept != "all":
+                        # subset the mean and std if they haven't been recomputed
+                        if len(mean) > len(kept):
+                            mean = [mean[i] for i in kept]
+                            std = [std[i] for i in kept]
+                    
                     x_norm[k] = self._apply(
                         v,
-                        stats_per_key[k]["mean"],
-                        stats_per_key[k]["std"],
+                        mean,
+                        std,
                         self._scale_factor,
                     )
                 else:

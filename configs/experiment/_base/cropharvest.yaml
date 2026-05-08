@@ -1,0 +1,27 @@
+# @package _global_
+defaults:
+  - override /dataset: cropharvest
+  - override /model: rf
+  - override /trainer: naive 
+  - _self_
+
+seed: 42
+task: classification
+preprocessing:
+
+  feature_selection:
+    use_feature_selection: true
+    features_to_keep:
+      sentinel2: all
+      sentinel1: all
+      meteo: all
+      ndvi: []
+      elevation: []
+
+  normalize:
+    use_normalize: true
+    normalize_stats_path: null
+    force_recompute: false # set to true to recompute the stats
+
+task_type: classification
+model_type: matrix
