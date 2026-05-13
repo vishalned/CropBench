@@ -187,7 +187,7 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
                 - lon
                 - crop_name
                 - bbch_code
-                - dates
+                - date
         """
         if idx < 0 or idx >= self._N_split:
             raise IndexError(
@@ -218,7 +218,7 @@ class PhenologyTimeSeriesDataset(BaseCropDataset):
             raise ValueError(
                 f"Mismatch: sample {idx} has {T} timesteps but {len(dates_np)} dates"
             )
-        extras["dates"] = torch.from_numpy(dates_np).long()  # (T,)
+        extras["date"] = torch.from_numpy(dates_np).long()  # (T,)
 
         # Add any npz 1D metadata arrays (e.g. field_id, year, crop_name) if present
         for key, arr in self._npz_metadata.items():

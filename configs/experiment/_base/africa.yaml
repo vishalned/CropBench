@@ -3,6 +3,7 @@ defaults:
   - override /dataset: africa
   - override /model: rf
   - override /trainer: naive 
+  - override /metrics: classification
   - _self_
 
 dataset:

@@ -167,21 +167,34 @@ class BreizhCropDataset(BaseCropDataset):
         **kwargs: Additional arguments passed to breizhcrops.BreizhCrops
     """
 
-    # Crop class names (13 classes)
+    # # Crop class names (13 classes)
+    # CLASS_NAMES = [
+    #     "barley",
+    #     "wheat",
+    #     "rapeseed",
+    #     "corn",
+    #     "fodder",
+    #     "fallow",
+    #     "misc.",
+    #     "orchards",
+    #     "cereals",
+    #     "perm. meadow",
+    #     "sprotein crops",
+    #     "temp. meadows",
+    #     "vegetables",
+    # ]
+
+    # Crop class names (9 classes)
     CLASS_NAMES = [
-        "barley",
-        "wheat",
-        "rapeseed",
+        "barley", 
+        "wheat", 
+        "rapeseed", 
         "corn",
-        "fodder",
-        "fallow",
-        "misc.",
-        "orchards",
-        "cereals",
-        "perm. meadow",
-        "sprotein crops",
-        "temp. meadows",
-        "vegetables",
+        "sunflower", 
+        "orchards", 
+        "nuts", 
+        "permanent meadows",
+        "temporary meadows"
     ]
 
     def __init__(
@@ -247,9 +260,9 @@ class BreizhCropDataset(BaseCropDataset):
             - x_grouped: Dictionary with feature tensors:
                 * Sentinel-2 features (1D array tensors): 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B8A', 'B11', 'B12'
             - y: Crop type label as integer tensor (7 classes)
-            - extras: Dictionary with 'field_id' and 'dates' keys.
+            - extras: Dictionary with 'field_id' and 'date' keys.
                        'field_id' is the field id of the sample.
-                       'dates' contains a 1D tensor of YYYYMMDD integers matching the time dimension.
+                       'date' contains a 1D tensor of YYYYMMDD integers matching the time dimension.
                        'feature_names' contains a list of feature names.
                        'feature_groupings' contains a dictionary of feature groupings.
         """
@@ -257,7 +270,7 @@ class BreizhCropDataset(BaseCropDataset):
 
         feats, dates = x
         extras = {"field_id": field_id}
-        extras["dates"] = dates
+        extras["date"] = dates
 
         x_grouped = {
             key: torch.stack(

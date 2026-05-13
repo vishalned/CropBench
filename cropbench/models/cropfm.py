@@ -472,10 +472,11 @@ class CropFMBackbonePooled(nn.Module):
         mlp_ratio: float = 4.0,
         max_sequence_length: int = 512,
         use_pos_embedding: bool = True,
-        
+        finetune_method: str = "full", # or -> linear_probing, lora, rf, xgboost, full
         **kwargs: Any,
     ):
         super().__init__()
+        self.finetune_method = finetune_method
 
         # 1. Parse Modality Config
         self.modalities_config = modalities_config
@@ -552,6 +553,44 @@ class CropFMBackbonePooled(nn.Module):
         )
         self.head = nn.Linear(embedding_dim, num_classes)
         self._initialize_weights()
+
+        if self.finetune_method == "lora":
+            from peft import LoraConfig, get_peft_model
+            lora_config = LoraConfig(
+                r=8,
+                lora_alpha=16,
+                target_modules=["qkv", "proj", "fc1", "fc2"],
+                lora_dropout=0.1,
+                bias="none",
+            )
+            self.encoder = get_peft_model(self.encoder, lora_config)
+            self.freeze_all()
+            for name, param in self.encoder.named_parameters():
+                if "lora" in name:
+                    param.requires_grad = True
+            self.unfreeze_head()
+            
+        elif self.finetune_method == "linear_probing":
+            self.freeze_all()
+            self.unfreeze_head()
+            
+        elif self.finetune_method in ["rf", "xgboost"]:
+            self.freeze_all()
+            if self.finetune_method == "rf":
+                if num_classes > 1:
+                    from sklearn.ensemble import RandomForestClassifier
+                    self._sklearn_head = RandomForestClassifier(
+                    )
+                else:
+                    from sklearn.ensemble import RandomForestRegressor
+                    self._sklearn_head = RandomForestRegressor(
+                    )
+            else:
+                import xgboost as xgb
+                if num_classes > 1:
+                    self._sklearn_head = xgb.XGBClassifier()
+                else:
+                    self._sklearn_head = xgb.XGBRegressor()
 
     def _initialize_weights(self):
         # Standard xavier init for new layers (adapters/head)
@@ -978,6 +1017,10 @@ class CropFMBackbonePooled(nn.Module):
             if mod_name in self.temporal_modalities:
                 is_temporal[:, start:end] = True
                 date_info = extras.get("date")
+                # Support both a flat shared tensor (e.g. CropHarvest) and a
+                # per-modality dict (e.g. CYBench: {"meteo": tensor, "fpar": tensor})
+                if isinstance(date_info, dict):
+                    date_info = date_info.get(mod_name)
                 if date_info is not None:
                     dates = (
                         date_info
@@ -1060,3 +1103,100 @@ class CropFMBackbonePooled(nn.Module):
 
     def forward(self, x_dict, extras):
         return self.head(self.encode(x_dict, extras))
+
+    def fit_features(self, dm, device="cuda", cache_path=None):
+        """Fit sklearn models using features extracted from a LightningDataModule.
+
+        Args:
+            dm: LightningDataModule with train_dataloader().
+            device: Device to run the encoder on.
+            cache_path: Optional path to a .npz file. If it exists, features are
+                loaded from disk (encoder is skipped). If it does not exist, features
+                are computed and saved there for future runs.
+        """
+        import numpy as np
+        from pathlib import Path
+
+        if self.finetune_method not in ["rf", "xgboost"]:
+            raise ValueError(f"fit_features() is only meant for rf/xgboost, not {self.finetune_method}")
+
+        # --- Cache hit ---
+        if cache_path is not None and Path(cache_path).exists():
+            logger.info(f"Loading train features from cache: {cache_path}")
+            data = np.load(cache_path)
+            X, Y = data["X"], data["Y"]
+            self._sklearn_head.fit(X, Y)
+            return
+
+        # --- Compute features ---
+        self.eval()
+        self.to(device)
+        train_loader = dm.train_dataloader()
+        features, labels = [], []
+        with torch.no_grad():
+            for batch in train_loader:
+                x_dict, y, extras = batch
+                x_dict_dev = {k: v.to(device) for k, v in x_dict.items()}
+                feat = self.encode(x_dict_dev, extras).cpu().numpy()
+                features.append(feat)
+                labels.append(y.cpu().numpy())
+        X = np.concatenate(features, axis=0)
+        Y = np.concatenate(labels, axis=0)
+        if Y.ndim > 1 and Y.shape[-1] == 1:
+            Y = Y.squeeze(-1)
+
+        # --- Save to cache ---
+        if cache_path is not None:
+            Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
+            np.savez(cache_path, X=X, Y=Y)
+            logger.info(f"Saved train features to cache: {cache_path}")
+
+        self._sklearn_head.fit(X, Y)
+
+    def predict_features(self, dataloader, device="cuda", cache_path=None):
+        """Predict using sklearn models on features extracted from a dataloader.
+
+        Args:
+            dataloader: DataLoader to extract features from.
+            device: Device to run the encoder on.
+            cache_path: Optional path to a .npz file. If it exists, features are
+                loaded from disk (encoder is skipped). If it does not exist, features
+                are computed and saved there for future runs.
+        """
+        import numpy as np
+        from pathlib import Path
+
+        if self.finetune_method not in ["rf", "xgboost"]:
+            raise ValueError(f"predict_features() is only meant for rf/xgboost, not {self.finetune_method}")
+
+        # --- Cache hit ---
+        if cache_path is not None and Path(cache_path).exists():
+            logger.info(f"Loading test features from cache: {cache_path}")
+            data = np.load(cache_path)
+            X, Y = data["X"], data["Y"]
+        else:
+            # --- Compute features ---
+            self.eval()
+            self.to(device)
+            features, labels = [], []
+            with torch.no_grad():
+                for batch in dataloader:
+                    x_dict, y, extras = batch
+                    x_dict_dev = {k: v.to(device) for k, v in x_dict.items()}
+                    feat = self.encode(x_dict_dev, extras).cpu().numpy()
+                    features.append(feat)
+                    labels.append(y.cpu().numpy())
+            X = np.concatenate(features, axis=0)
+            Y = np.concatenate(labels, axis=0)
+
+            # --- Save to cache ---
+            if cache_path is not None:
+                Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
+                np.savez(cache_path, X=X, Y=Y)
+                logger.info(f"Saved test features to cache: {cache_path}")
+
+        preds = self._sklearn_head.predict(X)
+        if hasattr(self._sklearn_head, "predict_proba"):
+            probs = self._sklearn_head.predict_proba(X)
+            return torch.tensor(preds), torch.tensor(Y), torch.tensor(probs)
+        return torch.tensor(preds), torch.tensor(Y), None

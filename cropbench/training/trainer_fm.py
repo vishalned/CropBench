@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
 
 import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
     FMLightningModule,
@@ -14,6 +16,41 @@ from pytorch_lightning.callbacks import RichProgressBar
 
 
 torch.set_float32_matmul_precision('high')
+
+
+def _build_feature_cache_path(cfg: DictConfig, split: str) -> Path:
+    """
+    Compute a deterministic cache file path for pre-extracted encoder features.
+
+    Only the parts of the config that actually affect the encoder output are
+    hashed (model + dataset + preprocessing). Trainer/seed changes do NOT
+    invalidate the cache.
+
+    The cache is anchored to the project root (get_original_cwd()), NOT the
+    Hydra output directory, so all runs with the same config share one cache.
+
+    Layout:
+        <project_root>/feature_cache/<dataset_cls>/<model_cls>/<ckpt_experiment>/<split>_<hash8>.npz
+    """
+    from hydra.utils import get_original_cwd
+
+    relevant: dict = {
+        "model": OmegaConf.to_container(cfg.model, resolve=True),
+        "dataset": OmegaConf.to_container(cfg.dataset, resolve=True),
+    }
+    if hasattr(cfg, "preprocessing") and cfg.preprocessing is not None:
+        relevant["preprocessing"] = OmegaConf.to_container(cfg.preprocessing, resolve=True)
+
+    cfg_hash = hashlib.md5(str(relevant).encode()).hexdigest()[:8]
+
+    # Human-readable directory components
+    dataset_cls = cfg.dataset._target_.split(".")[-1]          # e.g. CropHarvestDataset
+    model_cls   = cfg.model._target_.split(".")[-1]            # e.g. CropFMBackbonePooled
+    ckpt_path = cfg.model.get("pretrained_ckpt_path") or "no_ckpt"
+    ckpt_exp = Path(ckpt_path).parent.parent.name              # e.g. base_pretrain_run_2
+
+    project_root = Path(get_original_cwd())
+    return project_root / "feature_cache" / dataset_cls / model_cls / ckpt_exp / f"{split}_{cfg_hash}.npz"
 
 def train_fm(cfg: DictConfig) -> None:
     """
@@ -55,21 +92,65 @@ def train_fm(cfg: DictConfig) -> None:
         accelerator=cfg.trainer.accelerator,
         devices=cfg.trainer.devices,
         log_every_n_steps=cfg.trainer.log_every_n_steps,
+        num_sanity_val_steps=0,
         callbacks=[RichProgressBar(
             leave=True,
         )],
     )
 
     # Fit + test
-    trainer.fit(model, datamodule=dm)
-    test_results = trainer.test(model, datamodule=dm)
+    if getattr(backbone, "finetune_method", "full") in ["rf", "xgboost"]:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        # Tie the sklearn head's random_state to cfg.seed so that sweeping
+        # `seed` in the config gives different RF models (different bootstrap
+        # samples / feature subsets) while the split and features stay fixed.
+        if hasattr(backbone, "_sklearn_head"):
+            backbone._sklearn_head.set_params(random_state=cfg.seed)
+        train_cache = _build_feature_cache_path(cfg, "train")
+        test_cache  = _build_feature_cache_path(cfg, "test")
+        backbone.fit_features(dm, device=device, cache_path=train_cache)
+
+        preds, ys, probs = backbone.predict_features(
+            dm.test_dataloader(), device=device, cache_path=test_cache
+        )
+        
+        from cropbench.training.lightning_utils import _get_metrics_from_cfg
+        metrics_col = _get_metrics_from_cfg(cfg, num_classes=dm.num_classes)
+        metrics_col = metrics_col.to("cpu")
+        
+        if task_type == "regression":
+            metrics_col.update(preds.float(), ys.float())
+            results = metrics_col.compute()
+        else:
+            results = {}
+            for m_name, m_obj in metrics_col.items():
+                if m_name in ["AUROC", "top3_accuracy"]:
+                    if probs is not None:
+                        m_obj.update(probs.float(), ys.long())
+                        results[m_name] = m_obj.compute()
+                else:
+                    m_obj.update(preds.long(), ys.long())
+                    results[m_name] = m_obj.compute()
+        
+        test_results = [{f"test_{k}": v for k, v in results.items()}]
+    else:
+        trainer.fit(model, datamodule=dm)
+        test_results = trainer.test(model, datamodule=dm)
 
     # test_results is a list of dicts (one per dataloader); take the first.
     if test_results:
         flat_metrics = {
-            k: float(v) if not isinstance(v, torch.Tensor) else float(v.item())
+            k: float(v) if not isinstance(v, torch.Tensor) else (v.tolist() if v.numel() > 1 else float(v.item()))
             for k, v in test_results[0].items()
         }
+        
+        print("\n" + "-" * 32)
+        print("Results:")
+        print("-" * 32)
+        for k, v in flat_metrics.items():
+            print(f"{k}: {v}")
+        print("-" * 32 + "\n")
+        
         metrics_payload = {
             "seed": int(cfg.seed),
             "dataset_target": str(cfg.dataset._target_),

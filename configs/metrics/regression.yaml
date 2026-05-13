@@ -1,0 +1,10 @@
+mse:
+  _target_: torchmetrics.regression.MeanSquaredError
+  squared: true
+rmse:
+  _target_: torchmetrics.regression.MeanSquaredError
+  squared: false
+mae:
+  _target_: torchmetrics.regression.MeanAbsoluteError
+r2:
+  _target_: torchmetrics.regression.R2Score

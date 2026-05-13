@@ -1,6 +1,5 @@
-# this is a script used by the bash scripts in benchmark/ to submit a single job for a given experiment and seed
-
 #!/bin/bash
+# this is a script used by the bash scripts in benchmark/ to submit a single job for a given experiment and seed
 
 #SBATCH --job-name=cropbench_single_gpu
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/single_gpu_%j.out
@@ -38,7 +37,6 @@ echo "Running GPU benchmark for exp_name=${EXP_NAME}, seed=${SEED}"
 python -u train.py \
   +experiment="${EXP_NAME}" \
   seed="${SEED}" \
-  hydra.run.dir="outputs/\${now:%Y-%m-%d}/exp-${EXP_NAME}/seed-${SEED}/job-\${oc.env:SLURM_JOB_ID,local}" \
   "$@"
 
 echo "Job finished at: $(date)"

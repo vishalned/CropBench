@@ -3,6 +3,7 @@ defaults:
   - override /dataset: cropharvest
   - override /model: rf
   - override /trainer: naive 
+  - override /metrics: classification
   - _self_
 
 seed: 42

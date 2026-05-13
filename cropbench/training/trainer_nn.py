@@ -67,6 +67,7 @@ def train_nn(cfg: DictConfig) -> None:
         task_type=task_type,
         lr=cfg.trainer.lr,
         weight_decay=cfg.trainer.weight_decay,
+        cfg=cfg,
     )
 
     # Trainer

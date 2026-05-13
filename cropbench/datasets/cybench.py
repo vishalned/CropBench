@@ -954,7 +954,7 @@ class CYBenchYieldDataset(BaseCropDataset):
             "year": sample[KEY_YEAR],
             "crop": sample["crop"],
             "country": sample["country"],
-            "dates": sample[KEY_DATES],
+            "date": sample[KEY_DATES],
             "feature_names": list(FEATURE_GROUPINGS.keys()),
             "latitude": sample["latitude"],
             "longitude": sample["longitude"],

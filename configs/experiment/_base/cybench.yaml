@@ -3,6 +3,7 @@ defaults:
   - override /dataset: cybench
   - override /model: rf
   - override /trainer: naive
+  - override /metrics: regression
   - _self_
 
 dataset:
@@ -14,6 +15,14 @@ preprocessing:
   normalize:
     use_normalize: true
     force_recompute: false # set to true to recompute the stats
+  feature_selection:
+    use_feature_selection: true
+    features_to_keep:
+      meteo: all
+      fpar: all
+      ndvi: []
+      soil_moisture: []
+      soil: []
 
 task_type: regression
 model_type: matrix

@@ -13,7 +13,7 @@ from torchmetrics.classification import MulticlassAccuracy
 from torchmetrics.regression import MeanAbsoluteError, MeanSquaredError, R2Score
 
 from cropbench.training.utils import apply_preprocessing
-from cropbench.training.metrics import get_default_metrics
+
 from cropbench.datasets import CYBenchYieldDataset
 from cropbench.models import CropFMBackbonePooled
 from cropbench.MODALITY_ROLES import MODALITY_ROLES
@@ -32,57 +32,22 @@ def _prep_regression_preds_targets(
     return pred, tgt
 
 
-def _regression_metric_collection() -> MetricCollection:
-    """
-    Full-dataset (epoch) regression metrics.
-
-    Averaging per-batch R² is not the global R²; TorchMetrics accumulates
-    residuals and totals correctly across batches.
-    """
-    return MetricCollection(
-        {
-            "mse": MeanSquaredError(squared=True),
-            "rmse": MeanSquaredError(squared=False),
-            "mae": MeanAbsoluteError(),
-            "r2": R2Score(),
-        }
-    )
-
-
-def _infer_num_classes(backbone: torch.nn.Module) -> int:
-    nc = getattr(backbone, "num_classes", None)
-    if nc is not None:
-        return int(nc)
-
-    # Some backbones (e.g. CropFMBackbonePooled) do not expose num_classes
-    # directly but do have a final classification head.
-    head = getattr(backbone, "head", None)
-    out_features = getattr(head, "out_features", None)
-    if out_features is not None:
-        return int(out_features)
-
-    raise ValueError(
-        "Classification requires a class count; set backbone.num_classes or provide "
-        "a head with out_features."
-    )
-
-
-def _classification_metric_collection(num_classes: int) -> MetricCollection:
-    """
-    Full-dataset (epoch) classification metrics.
-
-    Mean of per-batch accuracies can differ from global accuracy when batch
-    sizes differ; MulticlassAccuracy accumulates correct/total across batches.
-    """
-    top_k = max(1, min(3, int(num_classes)))
-    return MetricCollection(
-        {
-            "accuracy": MulticlassAccuracy(num_classes=num_classes, average='micro'),
-            "top3_accuracy": MulticlassAccuracy(
-                num_classes=num_classes, top_k=top_k, average='micro'
-            ),
-        }
-    )
+def _get_metrics_from_cfg(cfg: DictConfig, num_classes: int = 1) -> MetricCollection:
+    """Instantiate metrics from Hydra config."""
+    if not hasattr(cfg, "metrics") or cfg.metrics is None:
+        raise ValueError("cfg.metrics is not defined. Please provide metrics in your config.")
+    
+    metrics_dict = {}
+    from functools import partial
+    for name, metric_cfg in cfg.metrics.items():
+        metric = instantiate(metric_cfg)
+        if isinstance(metric, partial):
+            try:
+                metric = metric(num_classes=num_classes)
+            except TypeError:
+                metric = metric()
+        metrics_dict[name] = metric
+    return MetricCollection(metrics_dict)
 
 
 # lets define a new timeseriesdatamodule
@@ -191,7 +156,12 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             elif split == "test":
                 self.test_ds = ds
 
-        logger.info(f"Train dataset length: {len(self.train_ds)}")
+        if stage == "fit":
+            logger.info(f"Train dataset length: {len(self.train_ds)}")
+            logger.info(f"Val dataset length: {len(self.val_ds)}")
+        elif stage == "test":
+            logger.info(f"Test dataset length: {len(self.test_ds)}")
+
         self.num_classes = self._resolve_dataset_attr(self.train_ds, "num_classes", 1)
         self.sequence_length = self._resolve_dataset_attr(
             self.train_ds, "sequence_length", 0
@@ -250,6 +220,23 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             pin_memory=True,
         )
 
+def _infer_num_classes(backbone: torch.nn.Module) -> int:
+    nc = getattr(backbone, "num_classes", None)
+    if nc is not None:
+        return int(nc)
+
+    # Some backbones (e.g. CropFMBackbonePooled) do not expose num_classes
+    # directly but do have a final classification head.
+    head = getattr(backbone, "head", None)
+    out_features = getattr(head, "out_features", None)
+    if out_features is not None:
+        return int(out_features)
+
+    raise ValueError(
+        "Classification requires a class count; set backbone.num_classes or provide "
+        "a head with out_features."
+    )
+
 class SequenceLightningModule(pl.LightningModule):
     """
     LightningModule for sequence models that wrap LSTMBaseline / TransformerBaseline.
@@ -265,6 +252,7 @@ class SequenceLightningModule(pl.LightningModule):
         task_type: str = "regression",
         lr: float = 1e-3,
         weight_decay: float = 0.0,
+        cfg: DictConfig = None,
     ):
         super().__init__()
         self.save_hyperparameters(ignore=["backbone"])
@@ -272,19 +260,19 @@ class SequenceLightningModule(pl.LightningModule):
         self.task_type = task_type
         self.lr = lr
         self.weight_decay = weight_decay
+        self.cfg = cfg
 
-        self.metrics = get_default_metrics(task_type)
         if task_type == "regression":
             self.loss_fn = torch.nn.MSELoss()
-            self.train_reg_metrics = _regression_metric_collection()
-            self.val_reg_metrics = _regression_metric_collection()
-            self.test_reg_metrics = _regression_metric_collection()
+            self.train_reg_metrics = _get_metrics_from_cfg(cfg)
+            self.val_reg_metrics = _get_metrics_from_cfg(cfg)
+            self.test_reg_metrics = _get_metrics_from_cfg(cfg)
         else:
             self.loss_fn = torch.nn.CrossEntropyLoss()
             nc = _infer_num_classes(backbone)
-            self.train_cls_metrics = _classification_metric_collection(nc)
-            self.val_cls_metrics = _classification_metric_collection(nc)
-            self.test_cls_metrics = _classification_metric_collection(nc)
+            self.train_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
+            self.val_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
+            self.test_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
 
     def forward(
         self,
@@ -358,13 +346,23 @@ class SequenceLightningModule(pl.LightningModule):
         }[stage]
         out = coll.compute()
         for k, v in out.items():
-            self.log(
-                f"{stage}_{k}",
-                v,
-                prog_bar=(stage != "train" and k == "accuracy"),
-                on_epoch=True,
-                on_step=False,
-            )
+            if v.numel() > 1:
+                for i, val in enumerate(v):
+                    self.log(
+                        f"{stage}_{k}_class_{i}",
+                        val,
+                        prog_bar=False,
+                        on_epoch=True,
+                        on_step=False,
+                    )
+            else:
+                self.log(
+                    f"{stage}_{k}",
+                    v,
+                    prog_bar=(stage != "train" and k == "accuracy"),
+                    on_epoch=True,
+                    on_step=False,
+                )
         coll.reset()
 
     def on_train_epoch_end(self) -> None:
@@ -419,18 +417,17 @@ class FMLightningModule(pl.LightningModule):
         self.lr = lr
         self.weight_decay = weight_decay
         self.cfg = cfg
-        self.metrics = get_default_metrics(task_type)
         if task_type == "regression":
             self.loss_fn = torch.nn.MSELoss()
-            self.train_reg_metrics = _regression_metric_collection()
-            self.val_reg_metrics = _regression_metric_collection()
-            self.test_reg_metrics = _regression_metric_collection()
+            self.train_reg_metrics = _get_metrics_from_cfg(cfg)
+            self.val_reg_metrics = _get_metrics_from_cfg(cfg)
+            self.test_reg_metrics = _get_metrics_from_cfg(cfg)
         else:
             self.loss_fn = torch.nn.CrossEntropyLoss()
             nc = _infer_num_classes(backbone)
-            self.train_cls_metrics = _classification_metric_collection(nc)
-            self.val_cls_metrics = _classification_metric_collection(nc)
-            self.test_cls_metrics = _classification_metric_collection(nc)
+            self.train_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
+            self.val_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
+            self.test_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
 
     def forward(
         self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
@@ -505,16 +502,38 @@ class FMLightningModule(pl.LightningModule):
         }[stage]
         out = coll.compute()
         for k, v in out.items():
-            self.log(
-                f"{stage}_{k}",
-                v,
-                prog_bar=(stage != "train" and k == "accuracy"),
-                on_epoch=True,
-                on_step=False,
-            )
+            if v.numel() > 1:
+                for i, val in enumerate(v):
+                    self.log(
+                        f"{stage}_{k}_class_{i}",
+                        val,
+                        prog_bar=False,
+                        on_epoch=True,
+                        on_step=False,
+                    )
+            else:
+                self.log(
+                    f"{stage}_{k}",
+                    v,
+                    prog_bar=(stage != "train" and k == "accuracy"),
+                    on_epoch=True,
+                    on_step=False,
+                )
         coll.reset()
 
     def on_train_epoch_end(self) -> None:
+        # log LR here to ensure it's grouped with other training metrics
+        finetune_method = getattr(self.backbone, "finetune_method", "full")
+        warmup_epochs = self.cfg.trainer.get("warmup_epochs", 0)
+        if finetune_method != "full":
+            new_lr = self.cfg.trainer.get("lr", self.lr)
+        else:
+            if self.current_epoch < warmup_epochs:
+                new_lr = self.cfg.trainer.stage1.lr
+            else:
+                new_lr = self.cfg.trainer.stage2.lr
+        self.log("lr", new_lr, prog_bar=True, on_step=False, on_epoch=True)
+
         self._log_reg_epoch_metrics("train")
         self._log_cls_epoch_metrics("train")
 
@@ -527,40 +546,37 @@ class FMLightningModule(pl.LightningModule):
         self._log_cls_epoch_metrics("test")
 
     def on_train_epoch_start(self) -> None:
-        warmup_epochs = self.cfg.trainer.warmup_epochs
+        # If the backbone specifies a finetuning method (e.g. lora, linear_probing),
+        # we respect its internal freeze setup and skip progressive unfreezing.
+        finetune_method = getattr(self.backbone, "finetune_method", "full")
+        warmup_epochs = self.cfg.trainer.get("warmup_epochs", 0)
 
-        if warmup_epochs == 0:
-            # No warmup: everything trainable from the start
-            self.backbone.unfreeze_all()
-            return
-
-        if self.current_epoch < warmup_epochs:
-            # Stage 1: train head + adapters only, keeping encoder and tokenizers frozen
-            self.backbone.freeze_all()
-            self.backbone.unfreeze_head()
-
-            # self.backbone.unfreeze_adapters()
-        else:
-            # self.backbone.freeze_all()
-            # self.backbone.unfreeze_encoder()
-            # self.backbone.unfreeze_adapters()
-            # self.backbone.unfreeze_head()
-            self.backbone.unfreeze_all()
-            # self.backbone.freeze_tokenizer() # we never train the tokenizer
+        if finetune_method == "full":
+            if warmup_epochs == 0:
+                # No warmup: everything trainable from the start
+                self.backbone.unfreeze_all()
+            elif self.current_epoch < warmup_epochs:
+                # Stage 1: train head + adapters only, keeping encoder and tokenizers frozen
+                self.backbone.freeze_all()
+                self.backbone.unfreeze_head()
+            else:
+                self.backbone.unfreeze_all()
 
         # --- epoch-based LR schedule ---
         if self.trainer is not None:
             optimizer = self.trainer.optimizers[0]
-            if self.current_epoch < warmup_epochs:
-                new_lr = self.cfg.trainer.stage1.lr
+            
+            if finetune_method != "full":
+                # For specific finetuning methods, we use the base learning rate
+                new_lr = self.cfg.trainer.get("lr", self.lr)
             else:
-                new_lr = self.cfg.trainer.stage2.lr
+                if self.current_epoch < warmup_epochs:
+                    new_lr = self.cfg.trainer.stage1.lr
+                else:
+                    new_lr = self.cfg.trainer.stage2.lr
 
             for pg in optimizer.param_groups:
                 pg["lr"] = new_lr
-
-            # optional: log LR to Lightning
-            self.log("lr", new_lr, prog_bar=True, on_step=False, on_epoch=True)
 
     def training_step(self, batch, batch_idx: int) -> torch.Tensor:
         return self._step(batch, "train")
@@ -572,9 +588,15 @@ class FMLightningModule(pl.LightningModule):
         self._step(batch, "test")
 
     def configure_optimizers(self):
+        finetune_method = getattr(self.backbone, "finetune_method", "full")
+        if finetune_method != "full":
+            lr = self.cfg.trainer.get("lr", self.lr)
+        else:
+            lr = self.cfg.trainer.stage1.lr
+
         optimizer = torch.optim.Adam(
             self.parameters(),
-            lr=self.cfg.trainer.stage1.lr,
+            lr=lr,
             weight_decay=self.weight_decay,
         )
         return optimizer

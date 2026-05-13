@@ -22,6 +22,7 @@ if you load it using json, then its in faetures -> properties -> lat and lon
 
 import argparse
 from pathlib import Path
+import torch
 
 import geopandas as gpd
 import h5py
@@ -40,6 +41,11 @@ FEATURE_GROUPINGS = {
     "elevation": ["elevation", "slope"],
     "ndvi": ["NDVI"],
 }
+
+MONTHLY_DATES = torch.tensor([
+    20200101, 20200201, 20200301, 20200401, 20200501, 20200601,
+    20200701, 20200801, 20200901, 20201001, 20201101, 20201201
+], dtype=torch.long)
 
 class CropHarvestDataset(BaseCropDataset):
     """
@@ -203,6 +209,7 @@ class CropHarvestDataset(BaseCropDataset):
         }
 
         extras = {
+            "date": MONTHLY_DATES,
             "feature_names": list(data_grouped.keys()),
             "feature_groupings": FEATURE_GROUPINGS
         }
@@ -233,6 +240,35 @@ if __name__ == "__main__":
         country_shapefile="extras/country_shapefile",
         split="train",
     )
+
+    val_dataset = CropHarvestDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/cropharvest/",
+        country="Kenya",
+        country_shapefile="extras/country_shapefile",
+        split="val",
+    )
+
+    test_dataset = CropHarvestDataset(
+        root_dir="/gpfs/work4/0/prjs1788/CropBench/data/cropharvest/",
+        country="Kenya",
+        country_shapefile="extras/country_shapefile",
+        split="test",
+    )
+
+    print(f"Train samples: {len(dataset)}")
+    print(f"Val samples: {len(val_dataset)}")
+    print(f"Test samples: {len(test_dataset)}")
+
+    # count of unique classes
+    for dataset, name in zip([dataset, val_dataset, test_dataset], ["Train", "Val", "Test"]):
+        label_counts = {}
+        for sample in tqdm(dataset, desc=f"Counting classes in {name}"):
+            label = sample[1]
+            label_counts[label] = label_counts.get(label, 0) + 1
+        print(f"{name} class counts: {label_counts}")
+        print(f"{name} number of classes: {dataset.num_classes}")
+
+    exit()
     # print(dataset.band_names)
 
     # check the count of classes for kenya

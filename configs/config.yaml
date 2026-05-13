@@ -2,6 +2,7 @@ defaults:
   - dataset: yieldmapping
   - model: rf
   - trainer: naive
+  - metrics: regression
   - override hydra/job_logging: custom
   - _self_
 
@@ -32,3 +33,18 @@ subsample:
   train: null
   val: null
   test: null
+
+hydra:
+  run:
+    dir: outputs/${hydra.job.override_dirname}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: multirun/${hydra.job.override_dirname}
+    subdir: ${hydra.job.num}_${now:%H-%M-%S}
+  job:
+    config:
+      override_dirname:
+        exclude_keys:
+          - log_level
+          - num_workers
+          - trainer.accelerator
+          - trainer.devices

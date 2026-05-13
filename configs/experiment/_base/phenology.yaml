@@ -3,6 +3,7 @@ defaults:
   - override /dataset: phenology
   - override /model: rf
   - override /trainer: naive
+  - override /metrics: regression
   - _self_
 
 dataset:
@@ -21,6 +22,8 @@ preprocessing:
     use_normalize: true
     normalize_stats_path: null
     force_recompute: false # set to true to recompute the stats
+  feature_selection:
+    use_feature_selection: false
 
 task_type: regression
 model_type: matrix

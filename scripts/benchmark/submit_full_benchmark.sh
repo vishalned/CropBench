@@ -12,6 +12,7 @@ BENCHMARK_SEEDS="${BENCHMARK_SEEDS:-32,64,128,256,512}"
 # Optional extra Hydra overrides passed through to each sbatch job.
 # Example:
 #   EXTRA_ARGS=("trainer.max_epochs=20" "log_level=DEBUG")
+# EXTRA_ARGS=("model.finetune_method=rf")
 EXTRA_ARGS=()
 
 # -------------------------------------------------------------------
@@ -25,15 +26,21 @@ BENCHMARKS=(
   "cybench/lstm false"
   "cybench/transformer false"
   "cybench/xgboost false"
-  "cybench/cropfm false"
-  "phenology/mean false"
-  "phenology/gdd false"
-  "phenology/rf false"
-  "phenology/lstm false"
-  "phenology/transformer false"
-  "phenology/xgboost false"
-  "phenology/cropfm false"
-  "breizhcrop/rf false"
+  # "phenology/mean false"
+  # "phenology/gdd false"
+  # "phenology/rf false"
+  # "phenology/lstm false"
+  # "phenology/transformer false"
+  # "phenology/xgboost false"
+  # "breizhcrop/rf false"
+  # "breizhcrop/lstm true"
+  # "breizhcrop/transformer true"
+  # "cropharvest/lstm false"
+  # "cropharvest/transformer false"
+  # "breizhcrop/cropfm false"
+  # "cropharvest/cropfm false"
+  # "cybench/cropfm false"
+  # "phenology/cropfm false"
 )
 
 IFS=',' read -r -a seeds <<< "${BENCHMARK_SEEDS}"
