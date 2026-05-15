@@ -476,6 +476,7 @@ class CropFMBackbonePooled(nn.Module):
         **kwargs: Any,
     ):
         super().__init__()
+        self.num_classes = num_classes
         self.finetune_method = finetune_method
 
         # 1. Parse Modality Config
@@ -1197,6 +1198,19 @@ class CropFMBackbonePooled(nn.Module):
 
         preds = self._sklearn_head.predict(X)
         if hasattr(self._sklearn_head, "predict_proba"):
-            probs = self._sklearn_head.predict_proba(X)
+            probs_raw = self._sklearn_head.predict_proba(X)
+            # sklearn's classes_ might be a subset of range(num_classes)
+            classes = self._sklearn_head.classes_
+            
+            if probs_raw.shape[1] < self.num_classes:
+                # Pad with zeros for missing classes
+                full_probs = np.zeros((probs_raw.shape[0], self.num_classes), dtype=probs_raw.dtype)
+                for i, cls_idx in enumerate(classes):
+                    if cls_idx < self.num_classes:
+                        full_probs[:, cls_idx] = probs_raw[:, i]
+                probs = full_probs
+            else:
+                probs = probs_raw
+                
             return torch.tensor(preds), torch.tensor(Y), torch.tensor(probs)
         return torch.tensor(preds), torch.tensor(Y), None

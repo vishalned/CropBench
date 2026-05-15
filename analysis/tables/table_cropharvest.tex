@@ -1,0 +1,23 @@
+\begin{table}[ht]
+\centering
+\small
+\caption{CropHarvest Downstream Benchmark Results ($F_1$-Score $\pm$ SD) across 5 seeds.}
+\label{tab:cropharvest}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Model / Checkpoint} & \textbf{$F_1$ (RF Head)} & \textbf{$F_1$ (Full FT)} \\
+\midrule
+\multicolumn{3}{l}{\textit{Baselines}} \\
+\quad LSTM & \multicolumn{2}{c}{$\mathbf{0.908 \pm 0.011}$} \\
+\quad RandomForest & \multicolumn{2}{c}{$0.807 \pm 0.028$} \\
+\quad Transformer & \multicolumn{2}{c}{$0.902 \pm 0.018$} \\
+\midrule
+\multicolumn{3}{l}{\textit{CropFM (Ours)}} \\
+\quad Global & $\mathbf{0.889 \pm 0.015}$ & $\mathbf{0.772 \pm 0.174}$ \\
+\quad Global Struct & $0.812 \pm 0.034$ & $0.620 \pm 0.181$ \\
+\quad Europe & $0.800 \pm 0.039$ & $0.569 \pm 0.162$ \\
+\quad Europe Contrastive & $0.787 \pm 0.045$ & $0.480 \pm 0.042$ \\
+\quad Europe Struct & $0.664 \pm 0.044$ & $0.462 \pm 0.000$ \\
+\bottomrule
+\end{tabular}
+\end{table}

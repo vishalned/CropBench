@@ -43,6 +43,12 @@ for region in "${REGIONS[@]}"; do
         # Format: exp-{exp_name}-{country_code}/{method}/{ckpt_name}/seed-{seed}/...
         RUN_DIR="outputs/\${now:%Y-%m-%d}/exp-${EXP_NAME}-${country_code}/${method}/${ckpt_name}/seed-${seed}/job-\${oc.env:SLURM_JOB_ID,local}"
         
+        # Skip if metrics.json exists for this specific experiment configuration
+        if ls outputs/*/exp-${EXP_NAME}-${country_code}/${method}/${ckpt_name}/seed-${seed}/*/metrics.json &> /dev/null; then
+          echo "Skipping ${region} ${method} ${ckpt_name} seed ${seed} - already completed."
+          continue
+        fi
+
         echo "sbatch ${slurm_script} ${EXP_NAME} ${seed} dataset.dataset_name=${region} model.finetune_method=${method} ..."
         sbatch "${slurm_script}" "${EXP_NAME}" "${seed}" \
           "dataset.dataset_name=${region}" \

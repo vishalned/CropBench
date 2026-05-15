@@ -7,4 +7,5 @@ precision: 32
 lr: 1e-3
 weight_decay: 0.0
 log_every_n_steps: 50
+resume_ckpt_path: null
 

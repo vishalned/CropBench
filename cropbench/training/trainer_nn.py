@@ -82,7 +82,7 @@ def train_nn(cfg: DictConfig) -> None:
     )
 
     # Fit + test
-    trainer.fit(model, datamodule=dm)
+    trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"), weights_only=False)
     test_results = trainer.test(model, datamodule=dm)
 
     # test_results is a list of dicts (one per dataloader); take the first.

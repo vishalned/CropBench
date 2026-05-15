@@ -60,7 +60,7 @@ def plot_model_benchmarks(csv_path, metric_cols, model_col='model_target', save_
 # plot_model_benchmarks('baselines_cybench.csv', ['r2_mean', 'rmse_mean'])
 
 
-csv_paths = "/home/vnedungadi/CropBench/analysis/"
+csv_paths = "/home/vnedungadi/CropBench/analysis/results_csv/"
 
 # plot_model_benchmarks(
 #     csv_paths + 'baselines_cybench_US.csv',
@@ -68,17 +68,17 @@ csv_paths = "/home/vnedungadi/CropBench/analysis/"
 #     model_col='model_target', 
 #     save_path='benchmarks_cybench_US.png')
     
-# plot_model_benchmarks(
-#     csv_paths + 'baselines_phenology.csv',
-#     ['mae_mean'], 
-#     model_col='model_target', 
-#     save_path='benchmarks_phenology.png')
-
 plot_model_benchmarks(
-    csv_paths + 'baselines_cropharvest.csv',
-    ['accuracy_mean', 'f1_score_mean'], 
+    csv_paths + 'baselines_phenology_weekly.csv',
+    ['mae_mean'], 
     model_col='model_target', 
-    save_path='benchmarks_cropharvest.png')
+    save_path='benchmarks_phenology_weekly.png')
+
+# plot_model_benchmarks(
+#     csv_paths + 'baselines_cropharvest.csv',
+#     ['accuracy_mean', 'f1_score_mean'], 
+#     model_col='model_target', 
+#     save_path='benchmarks_cropharvest.png')
 
 # plot_model_benchmarks(
 #     csv_paths + 'baselines_breizhcrop.csv',

@@ -21,16 +21,16 @@ EXTRA_ARGS=()
 # - use_gpu=false -> scripts/slurm/run_all_single.sh
 # -------------------------------------------------------------------
 BENCHMARKS=(
-  "cybench/linear false"
-  "cybench/rf false"
-  "cybench/lstm false"
-  "cybench/transformer false"
-  "cybench/xgboost false"
+  # "cybench/linear false"
+  # "cybench/rf false"
+  # "cybench/lstm false"
+  # "cybench/transformer false"
+  # "cybench/xgboost false"
   # "phenology/mean false"
   # "phenology/gdd false"
   # "phenology/rf false"
-  # "phenology/lstm false"
-  # "phenology/transformer false"
+  "phenology/lstm false"
+  "phenology/transformer false"
   # "phenology/xgboost false"
   # "breizhcrop/rf false"
   # "breizhcrop/lstm true"
@@ -72,8 +72,25 @@ for entry in "${BENCHMARKS[@]}"; do
 
   for seed in "${seeds[@]}"; do
     [[ -z "${seed}" ]] && continue
-    echo "sbatch ${slurm_script} ${exp_name} ${seed} ${EXTRA_ARGS[*]:-}"
-    sbatch "${slurm_script}" "${exp_name}" "${seed}" "${EXTRA_ARGS[@]}"
+
+    DATASET="${exp_name%/*}"
+    MODEL="${exp_name##*/}"
+    RUN_DIR="outputs/exp-${DATASET}/${MODEL}/${seed}"
+
+    # Find latest checkpoint if it exists across all previous runs for this exp/seed
+    # We search in outputs/**/exp-DATASET/MODEL/seed/lightning_logs/version_*/checkpoints/*.ckpt
+    # This covers both dated (outputs/YYYY-MM-DD/exp-...) and non-dated (outputs/exp-...) structures.
+    CHECKPOINT=$(find "outputs" -path "*exp-${DATASET}/${MODEL}/${seed}/lightning_logs/version_*/checkpoints/*.ckpt" 2>/dev/null | sort -V | tail -n 1 || true)
+
+    RESUME_ARGS=()
+    if [[ -n "${CHECKPOINT}" ]]; then
+      echo "Found checkpoint for ${exp_name} (seed ${seed}): ${CHECKPOINT}"
+      # Use absolute path for the checkpoint, quoted for Hydra
+      RESUME_ARGS=("trainer.resume_ckpt_path='${ROOT}/${CHECKPOINT}'")
+    fi
+
+    echo "sbatch ${slurm_script} ${exp_name} ${seed} ${EXTRA_ARGS[*]:-} ${RESUME_ARGS[*]:-} hydra.run.dir=${RUN_DIR}"
+    sbatch "${slurm_script}" "${exp_name}" "${seed}" "${EXTRA_ARGS[@]}" "${RESUME_ARGS[@]}" "hydra.run.dir=${RUN_DIR}"
   done
 done
 
