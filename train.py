@@ -1,9 +1,15 @@
+import torch
+_original_load = torch.load
+def _patched_load(*args, **kwargs):
+    kwargs['weights_only'] = False
+    return _original_load(*args, **kwargs)
+torch.load = _patched_load
+
 import hydra
 from omegaconf import DictConfig, OmegaConf
 from loguru import logger
 from sys import stdout
 from cropbench.training import train_naive, train_nn, train_fm
-import torch
 
 model_mapping = {
     "naive": train_naive,

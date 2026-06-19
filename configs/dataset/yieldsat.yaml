@@ -1,0 +1,4 @@
+_target_: cropbench.datasets.YieldSATDataset
+root: /projects/prjs1788/CropBench/data/yieldsat/Preprocessed
+country: Argentina
+crop: corn

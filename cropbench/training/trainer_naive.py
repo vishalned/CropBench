@@ -19,7 +19,7 @@ from torchmetrics import MetricCollection
 from torchmetrics.classification import MulticlassAccuracy
 from torchmetrics.regression import MeanAbsoluteError, MeanSquaredError, R2Score
 from cropbench.transforms import dataset_to_matrix, dataset_to_matrix_dataloader
-from cropbench.training.utils import apply_preprocessing
+from cropbench.training.utils import apply_preprocessing, subsample_split, resolve_dataset_attr
 from cropbench.transforms import collect_sequences, collect_years_and_targets
 
 
@@ -32,9 +32,11 @@ def train_naive(cfg: DictConfig) -> None:
     for s in ["train", "val", "test"]:
         ds = instantiate(cfg.dataset, split=s)
         ds = apply_preprocessing(ds, cfg, split=s)
+        ds = subsample_split(ds, cfg, split=s)
         splits[s] = ds
 
-    model = instantiate(cfg.model, num_classes=ds.num_classes)
+    num_classes = resolve_dataset_attr(splits["train"], "num_classes", 1)
+    model = instantiate(cfg.model, num_classes=num_classes)
 
     # Tie any sklearn model's random_state to cfg.seed so that sweeping seeds
     # gives reproducible but different model runs (different bootstrap samples,
@@ -100,7 +102,7 @@ def train_naive(cfg: DictConfig) -> None:
         results = metric_collection.compute()
     else:
         y_true_t = torch.from_numpy(np.asarray(y_test, dtype=np.int64))
-        num_classes = int(getattr(splits["train"], "num_classes", 1))
+        num_classes = int(resolve_dataset_attr(splits["train"], "num_classes", 1))
 
         # Always compute top-1 from hard class predictions (matches old behavior).
         preds = model.predict(X_test)
@@ -154,6 +156,7 @@ def train_naive(cfg: DictConfig) -> None:
         "task_type": str(cfg.task_type),
         "model_type": str(cfg.model_type),
         "trainer": "naive",
+        "num_train_samples": len(splits["train"]),
         "metrics": {k: v.tolist() if v.numel() > 1 else float(v.item()) for k, v in results.items()},
     }
     with open("metrics.json", "w") as f:

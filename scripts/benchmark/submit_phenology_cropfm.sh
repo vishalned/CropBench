@@ -9,15 +9,18 @@ BENCHMARK_SEEDS="${BENCHMARK_SEEDS:-32,64,128,256,512}"
 IFS=',' read -r -a SEEDS <<< "${BENCHMARK_SEEDS}"
 
 # Finetuning methods
-METHODS=("full" "rf")
+METHODS=("full")
 
 # Pretrained checkpoints
 CKPT_PATHS=(
-  "/home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_2/model_checkpoints/last.ckpt" # contrastive_run_2
-  "/home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt" # europe pretrain
-  "/home/vnedungadi/CropFM/experiments/pretrain/pretrain_run_europe_structured_masking/model_checkpoints/last.ckpt" # europe pretrain with structured masking
-  "/home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global/model_checkpoints/last.pt" # global pretrain
-  "/home/vnedungadi/CropFM/experiments/pretrain/pretrain_run_global_structured_masking/model_checkpoints/last-v1.ckpt" # global pretrain with structured masking
+  # "/home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global_depth2_emb128/model_checkpoints/last-v1.ckpt"
+  "/home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global_depth2_emb128_randommasking_softcontrastive/model_checkpoints/last.ckpt"
+
+  # "/home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_2/model_checkpoints/last.ckpt" # contrastive_run_2
+  # "/home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt" # europe pretrain
+  # "/home/vnedungadi/CropFM/experiments/pretrain/pretrain_run_europe_structured_masking/model_checkpoints/last.ckpt" # europe pretrain with structured masking
+  # "/home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global/model_checkpoints/last.pt" # global pretrain
+  # "/home/vnedungadi/CropFM/experiments/pretrain/pretrain_run_global_structured_masking/model_checkpoints/last-v1.ckpt" # global pretrain with structured masking
 )
 
 EXP_NAME="phenology/cropfm"
@@ -39,7 +42,10 @@ for method in "${METHODS[@]}"; do
       sbatch "${slurm_script}" "${EXP_NAME}" "${seed}" \
         "model.finetune_method=${method}" \
         "model.pretrained_ckpt_path=${ckpt_path}" \
-        "hydra.run.dir=${RUN_DIR}"
+        "hydra.run.dir=${RUN_DIR}" \
+        "model.embedding_dim=128" \
+        "model.encoder_depth=2" \
+        "model.max_sequence_length=256"
     done
   done
 done

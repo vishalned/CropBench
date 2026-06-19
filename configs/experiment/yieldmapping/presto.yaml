@@ -1,0 +1,45 @@
+# @package _global_
+defaults:
+  - _base/yieldmapping
+  - override /model: presto
+  - override /trainer: lightning_fm
+  - _self_
+
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 10
+      meteo: 2
+
+    modality_mapping:
+      sentinel2:
+        - S2_RGB
+        - S2_Red_Edge
+        - S2_NIR_10m
+        - S2_NIR_20m
+        - S2_SWIR
+      meteo: ERA5
+
+    temporal_modalities:
+      - sentinel2
+      - meteo
+
+    downstream_features:
+      sentinel2: ["B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B11", "B12"]
+      meteo: ["cum_rain", "avg_temp"]
+
+    feature_mapping:
+      sentinel2:
+        B02: "B2"
+        B03: "B3"
+        B04: "B4"
+        B05: "B5"
+        B06: "B6"
+        B07: "B7"
+        B08: "B8"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"
+      meteo:
+        cum_rain: "total_precipitation"
+        avg_temp: "temperature_2m"

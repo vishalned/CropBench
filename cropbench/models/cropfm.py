@@ -385,10 +385,16 @@ class Encoder(nn.Module):
         max_sequence_length: int = 1000,
         use_pos_embedding: bool = True,
         num_modalities: int = 8,
+        use_cls_token: bool = False,
     ):
         super().__init__()
         self.embedding_dim = embedding_dim
         self.use_pos_embedding = use_pos_embedding
+        self.use_cls_token = use_cls_token
+
+        if use_cls_token:
+            self.cls_token = nn.Parameter(torch.zeros(1, 1, embedding_dim))
+            nn.init.trunc_normal_(self.cls_token, std=0.02)
 
         self.blocks = nn.ModuleList(
             [
@@ -433,6 +439,21 @@ class Encoder(nn.Module):
         modality_indices: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         B, N, D = x.shape
+
+        if self.use_cls_token:
+            cls_tokens = self.cls_token.expand(B, -1, -1)
+            x = torch.cat((cls_tokens, x), dim=1)
+            if week_indices is not None:
+                cls_week = torch.zeros(B, 1, dtype=week_indices.dtype, device=week_indices.device)
+                week_indices = torch.cat((cls_week, week_indices), dim=1)
+            if is_temporal is not None:
+                cls_temporal = torch.zeros(B, 1, dtype=is_temporal.dtype, device=is_temporal.device)
+                is_temporal = torch.cat((cls_temporal, is_temporal), dim=1)
+            if modality_indices is not None:
+                cls_mod = torch.zeros(B, 1, dtype=modality_indices.dtype, device=modality_indices.device)
+                modality_indices = torch.cat((cls_mod, modality_indices), dim=1)
+            
+            N = x.shape[1]
 
         if self.use_pos_embedding:
             seq_len = N
@@ -551,6 +572,7 @@ class CropFMBackbonePooled(nn.Module):
             max_sequence_length=max_sequence_length,
             use_pos_embedding=use_pos_embedding,
             num_modalities=len(pretrained_dims),
+            use_cls_token=False,
         )
         self.head = nn.Linear(embedding_dim, num_classes)
         self._initialize_weights()
@@ -581,10 +603,14 @@ class CropFMBackbonePooled(nn.Module):
                 if num_classes > 1:
                     from sklearn.ensemble import RandomForestClassifier
                     self._sklearn_head = RandomForestClassifier(
+                        n_estimators=500,
+                        max_features=0.3
                     )
                 else:
                     from sklearn.ensemble import RandomForestRegressor
                     self._sklearn_head = RandomForestRegressor(
+                        n_estimators=500,
+                        max_features=0.3
                     )
             else:
                 import xgboost as xgb
@@ -1058,6 +1084,18 @@ class CropFMBackbonePooled(nn.Module):
         tokens_list: List[torch.Tensor] = []
         x_dict_used: Dict[str, torch.Tensor] = {}
 
+        # --- added the following lines mainly for yieldsat. It has static modalities that have been repeated
+        # --- across timesteps. hence we just choose one timestep
+        x_dict = dict(x_dict)
+        for mod_name in list(x_dict.keys()):
+            data = x_dict[mod_name]
+            if (
+                mod_name not in self.temporal_modalities
+                and data.dim() == 3
+                and data.shape[2] > 1
+            ):
+                x_dict[mod_name] = data[:, :, 0:1]
+
         x_dict = self._inject_encoded_coordinates_from_extras(x_dict, extras)
         x_dict = self._permute_data(
             x_dict
@@ -1135,7 +1173,8 @@ class CropFMBackbonePooled(nn.Module):
         train_loader = dm.train_dataloader()
         features, labels = [], []
         with torch.no_grad():
-            for batch in train_loader:
+            from tqdm import tqdm
+            for batch in tqdm(train_loader):
                 x_dict, y, extras = batch
                 x_dict_dev = {k: v.to(device) for k, v in x_dict.items()}
                 feat = self.encode(x_dict_dev, extras).cpu().numpy()

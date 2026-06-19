@@ -9,6 +9,7 @@ from .cybench import CYBenchYieldDataset
 from .phenology_timeseries import PhenologyTimeSeriesDataset
 from .yieldmapping_switzerland import YieldMappingSwitzerlandDataset
 from .cropharvest import CropHarvestDataset
+from .yieldsat import YieldSATDataset
 
 __all__ = [
     "BaseCropDataset",
@@ -18,4 +19,5 @@ __all__ = [
     "PhenologyTimeSeriesDataset",
     "YieldMappingSwitzerlandDataset",
     "CropHarvestDataset",
+    "YieldSATDataset",
 ]

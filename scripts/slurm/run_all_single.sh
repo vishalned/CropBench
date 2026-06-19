@@ -5,7 +5,7 @@
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/single_cpu_%j.out
 #SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/single_cpu_%j.err
 #SBATCH --ntasks=1
-#SBATCH --mem=32G
+#SBATCH --mem=16G
 #SBATCH --partition=rome
 #SBATCH --cpus-per-task=16
 #SBATCH --time=04:00:00

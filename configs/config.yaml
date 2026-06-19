@@ -26,6 +26,8 @@ batch_size: 128 # 32
 log_level: DEBUG
 task_type: regression
 model_type: matrix # matrix or sequence, sequence is for GDD or Linear Trend
+cache_features: false # this is only used for cropfm models, when we cache features and then use it for random forest models.
+
 
 # Optional split-wise subsampling for Lightning datamodules (NN/FM trainers).
 # Set to integer counts to cap each split, or keep null to use full data.

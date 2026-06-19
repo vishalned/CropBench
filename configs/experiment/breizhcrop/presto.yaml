@@ -12,3 +12,35 @@ preprocessing:
 
 trainer:
   warmup_epochs: 0
+
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 10
+
+    modality_mapping:
+      sentinel2:
+        - S2_RGB
+        - S2_Red_Edge
+        - S2_NIR_10m
+        - S2_NIR_20m
+        - S2_SWIR
+
+    temporal_modalities:
+      - sentinel2
+
+    downstream_features:
+      sentinel2: ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"]
+
+    feature_mapping:
+      sentinel2:
+        B2: "B2"
+        B3: "B3"
+        B4: "B4"
+        B5: "B5"
+        B6: "B6"
+        B7: "B7"
+        B8: "B8"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"

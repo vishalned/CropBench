@@ -82,7 +82,7 @@ def train_nn(cfg: DictConfig) -> None:
     )
 
     # Fit + test
-    trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"), weights_only=False)
+    trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"))
     test_results = trainer.test(model, datamodule=dm)
 
     # test_results is a list of dicts (one per dataloader); take the first.
@@ -97,6 +97,7 @@ def train_nn(cfg: DictConfig) -> None:
             "model_target": str(cfg.model._target_),
             "task_type": str(cfg.task_type),
             "trainer": "lightning_nn",
+            "num_train_samples": len(dm.train_ds),
             "metrics": flat_metrics,
         }
         with open("metrics.json", "w") as f:

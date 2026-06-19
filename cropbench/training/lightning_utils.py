@@ -50,9 +50,6 @@ def _get_metrics_from_cfg(cfg: DictConfig, num_classes: int = 1) -> MetricCollec
     return MetricCollection(metrics_dict)
 
 
-# lets define a new timeseriesdatamodule
-
-
 class TimeSeriesDataModule(pl.LightningDataModule):
     """
     Generic DataModule for dict-style time-series datasets.
@@ -73,66 +70,17 @@ class TimeSeriesDataModule(pl.LightningDataModule):
         self.val_ds = None
         self.test_ds = None
 
-    def _maybe_subsample_split(self, ds, split: str):
+    def _subsample_split(self, ds, split: str):
         """
         Optionally subsample a split according to cfg.subsample.<split>.
-
-        Expected config shape:
-            subsample:
-              train: null  # or int
-              val: null    # or int
-              test: null   # or int
         """
-        subsample_cfg = getattr(self.cfg, "subsample", None)
-        if subsample_cfg is None:
-            return ds
-
-        max_samples = subsample_cfg.get(split, None)
-        if max_samples is None:
-            return ds
-
-        max_samples = int(max_samples)
-        if max_samples <= 0:
-            raise ValueError(
-                f"Invalid subsample.{split}={max_samples}. Expected a positive integer or null."
-            )
-
-        n_total = len(ds)
-        n_keep = min(max_samples, n_total)
-        if n_keep == n_total:
-            return ds
-
-        # Deterministic split-wise subsampling controlled by cfg.seed.
-        split_seed_offsets = {"train": 0, "val": 1, "test": 2}
-        base_seed = int(getattr(self.cfg, "seed", 42))
-        gen = torch.Generator()
-        gen.manual_seed(base_seed + split_seed_offsets.get(split, 0))
-        indices = torch.randperm(n_total, generator=gen)[:n_keep].tolist()
-        logger.info(
-            "Subsampling '{}' split: {} -> {} samples (cfg.subsample.{})",
-            split,
-            n_total,
-            n_keep,
-            split,
-        )
-        return Subset(ds, indices)
-
-    def _next_wrapped_dataset(self, ds):
-        """Step through known dataset wrappers."""
-        if isinstance(ds, Subset):
-            return ds.dataset
-        if hasattr(ds, "_dataset"):
-            return ds._dataset
-        return None
+        from cropbench.training.utils import subsample_split
+        return subsample_split(ds, self.cfg, split)
 
     def _resolve_dataset_attr(self, ds, attr: str, default: Any) -> Any:
         """Walk wrappers until an attribute is found."""
-        cur = ds
-        while cur is not None:
-            if hasattr(cur, attr):
-                return getattr(cur, attr)
-            cur = self._next_wrapped_dataset(cur)
-        return default
+        from cropbench.training.utils import resolve_dataset_attr
+        return resolve_dataset_attr(ds, attr, default)
 
     def setup(self, stage: Optional[str] = None) -> None:
 
@@ -147,7 +95,7 @@ class TimeSeriesDataModule(pl.LightningDataModule):
 
             ds = instantiate(self.cfg.dataset, split=split)
             ds = apply_preprocessing(ds, self.cfg, split=split)
-            ds = self._maybe_subsample_split(ds, split)
+            ds = self._subsample_split(ds, split)
 
             if split == "train":
                 self.train_ds = ds
@@ -284,6 +232,18 @@ class SequenceLightningModule(pl.LightningModule):
 
     def _step(self, batch: Tuple[Any, ...], stage: str) -> torch.Tensor:
         x_dict, y, extras = batch
+        x_dict = dict(x_dict)
+
+        # Convert static features from 3D to 2D if they are repeated across time
+        # (mainly to handle yieldsat which repeats static modalities across timesteps).
+        modality_roles = None
+        if self.trainer is not None and getattr(self.trainer, "datamodule", None) is not None:
+            modality_roles = getattr(self.trainer.datamodule, "modality_roles", None)
+
+        if modality_roles is not None:
+            for key in modality_roles.get("static", []):
+                if key in x_dict and x_dict[key].dim() == 3:
+                    x_dict[key] = x_dict[key][:, :, 0]
 
         # x_dict is a dictionary of tensors with time at the last axis.
         # we need to convert it to a tensor of shape (B, T, F)

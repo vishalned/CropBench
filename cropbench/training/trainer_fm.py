@@ -66,7 +66,7 @@ def train_fm(cfg: DictConfig) -> None:
     backbone = instantiate(cfg.model, num_classes=dm.num_classes)
 
     if cfg.model.pretrained_ckpt_path:
-        backbone.load_from_checkpoint(cfg.model.pretrained_ckpt_path, weights_only=False)
+        backbone.load_from_checkpoint(cfg.model.pretrained_ckpt_path)
 
     backbone.debug_backbone(
         cfg.model.pretrained_ckpt_path
@@ -106,8 +106,12 @@ def train_fm(cfg: DictConfig) -> None:
         # samples / feature subsets) while the split and features stay fixed.
         if hasattr(backbone, "_sklearn_head"):
             backbone._sklearn_head.set_params(random_state=cfg.seed)
-        train_cache = _build_feature_cache_path(cfg, "train")
-        test_cache  = _build_feature_cache_path(cfg, "test")
+        if cfg.get("cache_features", True):
+            train_cache = _build_feature_cache_path(cfg, "train")
+            test_cache  = _build_feature_cache_path(cfg, "test")
+        else:
+            train_cache = None
+            test_cache = None
         backbone.fit_features(dm, device=device, cache_path=train_cache)
 
         preds, ys, probs = backbone.predict_features(
@@ -134,7 +138,7 @@ def train_fm(cfg: DictConfig) -> None:
         
         test_results = [{f"test_{k}": v for k, v in results.items()}]
     else:
-        trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"), weights_only=False)
+        trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"))
         test_results = trainer.test(model, datamodule=dm)
 
     # test_results is a list of dicts (one per dataloader); take the first.
@@ -158,6 +162,7 @@ def train_fm(cfg: DictConfig) -> None:
             "pretrained_ckpt_path": str(cfg.model.pretrained_ckpt_path),
             "task_type": str(cfg.task_type),
             "trainer": "lightning_fm",
+            "num_train_samples": len(dm.train_ds),
             "metrics": flat_metrics,
         }
         with open("metrics.json", "w") as f:
