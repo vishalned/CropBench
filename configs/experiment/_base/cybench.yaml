@@ -8,6 +8,10 @@ defaults:
 
 dataset:
   dataset_name: maize_DE
+  preprocess:
+    enabled: true
+    use_expert_features: false
+    aggregate_time_series_to: week
 
 seed: 42
 task: regression
@@ -20,9 +24,9 @@ preprocessing:
     features_to_keep:
       meteo: all
       fpar: all
-      ndvi: []
-      soil_moisture: []
-      soil: []
+      ndvi: all #[]
+      soil_moisture: all #[]
+      soil: all #[]
 
 task_type: regression
 model_type: matrix

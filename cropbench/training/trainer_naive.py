@@ -30,7 +30,10 @@ def train_naive(cfg: DictConfig) -> None:
     seed_everything(cfg.seed, workers=True)
     splits = {}
     for s in ["train", "val", "test"]:
-        ds = instantiate(cfg.dataset, split=s)
+        from omegaconf import OmegaConf
+        dataset_cfg = OmegaConf.to_container(cfg.dataset, resolve=True)
+        dataset_cfg.pop("modality_roles", None) # pop modality roles since this doesnt exist in the dataset class
+        ds = instantiate(dataset_cfg, split=s)
         ds = apply_preprocessing(ds, cfg, split=s)
         ds = subsample_split(ds, cfg, split=s)
         splits[s] = ds
@@ -81,7 +84,7 @@ def train_naive(cfg: DictConfig) -> None:
         from functools import partial
         for name, metric_cfg in cfg.metrics.items():
             # Skip metrics that require probabilities (soft labels)
-            if name in ["AUROC", "top3_accuracy"]:
+            if name in ["AUROC"]:
                 continue
             
             metric = instantiate(metric_cfg)
@@ -138,8 +141,6 @@ def train_naive(cfg: DictConfig) -> None:
                     num_classes,
                 )
 
-    if is_regression:
-        results = metric_collection.compute()
 
     print("--------------------------------")
     print("Results:")

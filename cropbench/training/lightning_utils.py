@@ -6,7 +6,7 @@ from loguru import logger
 import pytorch_lightning as pl
 import torch
 from hydra.utils import instantiate
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from torch.utils.data import DataLoader, Subset
 from torchmetrics import MetricCollection
 from torchmetrics.classification import MulticlassAccuracy
@@ -16,7 +16,9 @@ from cropbench.training.utils import apply_preprocessing
 
 from cropbench.datasets import CYBenchYieldDataset
 from cropbench.models import CropFMBackbonePooled
-from cropbench.MODALITY_ROLES import MODALITY_ROLES
+
+
+
 
 
 def _prep_regression_preds_targets(
@@ -93,7 +95,9 @@ class TimeSeriesDataModule(pl.LightningDataModule):
             if self.test_ds is not None and split == "test":
                 continue
 
-            ds = instantiate(self.cfg.dataset, split=split)
+            dataset_cfg = OmegaConf.to_container(self.cfg.dataset, resolve=True)
+            dataset_cfg.pop("modality_roles", None) # pop modality roles since this doesnt exist in the dataset class
+            ds = instantiate(dataset_cfg, split=split)
             ds = apply_preprocessing(ds, self.cfg, split=split)
             ds = self._subsample_split(ds, split)
 
@@ -117,29 +121,14 @@ class TimeSeriesDataModule(pl.LightningDataModule):
         self.num_features = self._resolve_dataset_attr(
             self.train_ds, "num_features", 0
         )  # dataset metadata
-        self.modality_roles = (
-            self._get_modality_roles()
-        )  # groupings of features into temporal and static modalities
-
-    def _get_modality_roles(self) -> Dict[str, List[str]]:
-        base = self.train_ds
-        while hasattr(base, "_dataset") or isinstance(base, Subset):
-            if hasattr(base, "_dataset"):
-                base = base._dataset
-            elif isinstance(base, Subset):
-                base = base.dataset
-            else:
-                break
-            cls_name = type(base).__name__
-            if cls_name in MODALITY_ROLES:
-                return MODALITY_ROLES[cls_name]
-
-        # fall back if the current class is in MODALITY_ROLES
-        cls_name = type(base).__name__
-        if cls_name in MODALITY_ROLES:
-            return MODALITY_ROLES[cls_name]
-
-        raise ValueError(f"No modality roles found for dataset type: {type(base)}")
+        # Modality roles are used to group features into temporal and static modalities.
+        # They are only used by deep learning models (LSTM, Transformer, CropFM) and not by naive models.
+        cfg_modality_roles = self.cfg.dataset.get("modality_roles", None)
+        if cfg_modality_roles is None:
+            raise ValueError(
+                "modality_roles is not defined in dataset config. Please specify modality roles for this dataset."
+            )
+        self.modality_roles = OmegaConf.to_container(cfg_modality_roles, resolve=True)
 
     def train_dataloader(self) -> DataLoader:
         return DataLoader(
@@ -184,6 +173,38 @@ def _infer_num_classes(backbone: torch.nn.Module) -> int:
         "Classification requires a class count; set backbone.num_classes or provide "
         "a head with out_features."
     )
+
+import math
+
+class CosineAnnealingWarmupScheduler(torch.optim.lr_scheduler._LRScheduler):
+    def __init__(
+        self,
+        optimizer,
+        warmup_epochs: int,
+        total_epochs: int,
+        max_lr: float,
+        min_lr: float = 1e-6,
+        last_epoch: int = -1,
+    ):
+        self.warmup_epochs = warmup_epochs
+        self.total_epochs = total_epochs
+        self.max_lr = max_lr
+        self.min_lr = min_lr
+        super().__init__(optimizer, last_epoch)
+
+    def get_lr(self):
+        epoch = self.last_epoch
+        if epoch < self.warmup_epochs:
+            # Linear warmup
+            alpha = epoch / max(1, self.warmup_epochs)
+            return [self.min_lr + alpha * (self.max_lr - self.min_lr) for _ in self.base_lrs]
+        else:
+            # Cosine annealing
+            progress = (epoch - self.warmup_epochs) / max(1, self.total_epochs - self.warmup_epochs)
+            progress = min(1.0, max(0.0, progress))
+            cosine_decay = 0.5 * (1.0 + math.cos(math.pi * progress))
+            return [self.min_lr + cosine_decay * (self.max_lr - self.min_lr) for _ in self.base_lrs]
+
 
 class SequenceLightningModule(pl.LightningModule):
     """
@@ -347,9 +368,33 @@ class SequenceLightningModule(pl.LightningModule):
         self._step(batch, "test")
 
     def configure_optimizers(self):
-        optimizer = torch.optim.Adam(
-            self.parameters(), lr=self.lr, weight_decay=self.weight_decay
-        )
+        opt_type = self.cfg.trainer.get("optimizer_type", "adam")
+        if str(opt_type).lower() == "adamw":
+            optimizer = torch.optim.AdamW(
+                self.parameters(), lr=self.lr, weight_decay=self.weight_decay
+            )
+        else:
+            optimizer = torch.optim.Adam(
+                self.parameters(), lr=self.lr, weight_decay=self.weight_decay
+            )
+
+        if self.cfg.trainer.get("use_scheduler", False):
+            sched_cfg = self.cfg.trainer.scheduler
+            scheduler = CosineAnnealingWarmupScheduler(
+                optimizer,
+                warmup_epochs=sched_cfg.warmup_epochs,
+                total_epochs=sched_cfg.total_epochs,
+                max_lr=self.lr,
+                min_lr=sched_cfg.get("min_lr", 1e-6),
+            )
+            return {
+                "optimizer": optimizer,
+                "lr_scheduler": {
+                    "scheduler": scheduler,
+                    "interval": "epoch",
+                    "frequency": 1,
+                }
+            }
         return optimizer
 
 

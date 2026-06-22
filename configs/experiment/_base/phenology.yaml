@@ -11,7 +11,6 @@ dataset:
   country: de
 
 seed: 42
-task: regression
 preprocessing:
   spatial:
     use_spatial_flatten: false

@@ -8,3 +8,10 @@ country: de
 # meteo_npz_path: /gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_meteo.npz
 # phenology_csv_path: /gpfs/work4/0/prjs1788/CropBench/data/phenology/maize_de_phenology.csv
 target_column: target_doy
+
+# Modality roles (used by deep learning models, not naive models)
+modality_roles:
+  temporal:
+    - meteo
+  static: []
+

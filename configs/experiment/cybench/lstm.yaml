@@ -4,4 +4,15 @@ defaults:
   - override /model: lstm
   - override /trainer: lightning_nn
   - _self_
+
+trainer:
+  max_epochs: 13
+  optimizer_type: adamw
+  lr: 0.001
+  weight_decay: 1.95e-5
+  use_scheduler: true
+  scheduler:
+    warmup_epochs: 10
+    min_lr: 1e-6
+    total_epochs: 75
   

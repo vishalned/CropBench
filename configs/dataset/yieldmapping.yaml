@@ -2,3 +2,11 @@ _target_: cropbench.datasets.YieldMappingSwitzerlandDataset
 
 root_dir: /gpfs/work4/0/prjs1788/CropBench/data/yieldmapping
 crop_name: ww
+
+# Modality roles (used by deep learning models, not naive models)
+modality_roles:
+  temporal:
+    - sentinel2
+    - meteo
+  static: []
+

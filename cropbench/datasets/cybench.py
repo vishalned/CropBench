@@ -491,17 +491,20 @@ class CYBenchYieldDataset(BaseCropDataset):
         self.split = split
 
         # Get available years from aligned data
-        all_years = sorted(list(set(self._df_y.index.get_level_values(KEY_YEAR))))
+        self.all_years = sorted(list(set(self._df_y.index.get_level_values(KEY_YEAR))))
 
-        # Set default splits if not provided (roughly 60/20/20)
+        # Set default splits if not provided (roughly 60/20/remaining_years)
+        # train is from 2003 - 2013 (both included, 11 years)
+        # val is from 2014-2016 (both included, 3 years)
+        # test is from 2017-2021 (both included, 5 years)
         if train_years is None or val_years is None or test_years is None:
-            n_years = len(all_years)
+            n_years = len(self.all_years)
             n_train = int(n_years * 0.6)
             n_val = int(n_years * 0.2)
 
-            train_years = all_years[:n_train]
-            val_years = all_years[n_train : n_train + n_val]
-            test_years = all_years[n_train + n_val :]
+            train_years = self.all_years[:n_train]
+            val_years = self.all_years[n_train : n_train + n_val]
+            test_years = self.all_years[n_train + n_val :]
 
         self.train_years = train_years
         self.val_years = val_years
@@ -550,6 +553,30 @@ class CYBenchYieldDataset(BaseCropDataset):
         self._max_season_window_length: Optional[int] = None
         self._aggregate_time_series_to: Optional[str] = None
 
+        self.preprocess = preprocess
+        self.feature_groupings = FEATURE_GROUPINGS.copy()
+        self.time_series_predictors = TIME_SERIES_PREDICTORS.copy()
+        use_expert_features = False
+        if preprocess:
+            use_expert_features = preprocess.get("use_expert_features", False)
+
+        if use_expert_features:
+            self.feature_groupings = {
+                "meteo": [
+                    "tmin", "tmax", "tavg", "prec_sum", "prec_max", "rad", "cwb",
+                    "gdd", "cum_gdd", "cum_prec", "cum_cwb", "tmin_lt_0", "tmax_gt_35", "prec_lt_1"
+                ],
+                "fpar": ["fpar", "cum_fpar"],
+                "ndvi": ["ndvi", "cum_ndvi"],
+                "soil_moisture": ["ssm"],
+                "soil": ["awc", "bulk_density"],
+            }
+            self.time_series_predictors = [
+                "tmin", "tmax", "tavg", "prec_sum", "prec_max", "rad", "cwb",
+                "gdd", "cum_gdd", "cum_prec", "cum_cwb", "tmin_lt_0", "tmax_gt_35", "prec_lt_1",
+                "fpar", "cum_fpar", "ndvi", "cum_ndvi", "ssm"
+            ]
+
         # CY-Bench style preprocessing based on config
         if preprocess and preprocess.get("enabled", False):
             self.preprocess_raw_data(
@@ -558,6 +585,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                 ),
                 max_season_window_length=preprocess.get("max_season_window_length"),
                 trim_to_365=preprocess.get("trim_to_365", True),
+                use_expert_features=use_expert_features,
             )
 
     def _load_data(self) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame]]:
@@ -677,6 +705,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         aggregate_time_series_to: Optional[str] = "dekad",
         max_season_window_length: Optional[int] = None,
         trim_to_365: bool = True,
+        use_expert_features: bool = False,
     ) -> "CYBenchYieldDataset":
         """
         Apply CY-Bench style preprocessing to raw time series.
@@ -757,22 +786,110 @@ class CYBenchYieldDataset(BaseCropDataset):
             ts_inputs, df_crop_season, self._max_season_window_length
         )
 
-        # Optional aggregation to weekly / dekadal resolution
-        if aggregate_time_series_to is not None:
-            if aggregate_time_series_to not in ["week", "dekad"]:
-                raise ValueError(
-                    f"Unsupported aggregation resolution: {aggregate_time_series_to}. "
-                    "Only 'week' and 'dekad' are supported."
-                )
-            # Ensure "date" is a column for aggregation
+        if use_expert_features:
+            # 1. Daily Derived Features
+            tbase = 10.0 if self.crop == "maize" else 0.0
+            tupper = 30.0
+            df_ts["gdd"] = (df_ts["tavg"] - tbase).clip(lower=0.0, upper=tupper)
+
+            group_keys = [KEY_LOC, KEY_YEAR]
+            df_ts["cum_gdd"] = df_ts.groupby(group_keys, observed=True)["gdd"].cumsum()
+            df_ts["cum_prec"] = df_ts.groupby(group_keys, observed=True)["prec"].cumsum()
+            df_ts["cum_cwb"] = df_ts.groupby(group_keys, observed=True)["cwb"].cumsum()
+
+            if "ndvi" in df_ts.columns:
+                df_ts["cum_ndvi"] = df_ts.groupby(group_keys, observed=True)["ndvi"].cumsum()
+            else:
+                df_ts["cum_ndvi"] = 0.0
+
+            if "fpar" in df_ts.columns:
+                df_ts["cum_fpar"] = df_ts.groupby(group_keys, observed=True)["fpar"].cumsum()
+            else:
+                df_ts["cum_fpar"] = 0.0
+
+            df_ts["tmin_lt_0"] = (df_ts["tmin"] < 0.0).astype(float)
+            df_ts["tmax_gt_35"] = (df_ts["tmax"] > 35.0).astype(float)
+            df_ts["prec_lt_1"] = (df_ts["prec"] < 1.0).astype(float)
+
+            # For prec, we need both sum and max, so create copy columns to aggregate them differently
+            df_ts["prec_sum"] = df_ts["prec"]
+            df_ts["prec_max"] = df_ts["prec"]
+
+            # 2. 30-day (monthly) aggregation anchored to cutoff_date
+            # Join with df_crop_season to get cutoff_date
+            df_ts = df_ts.join(df_crop_season[["cutoff_date"]], on=[KEY_LOC, KEY_YEAR])
+            dates = df_ts.index.get_level_values("date")
+            day_offset = (df_ts["cutoff_date"] - dates).dt.days
+            window_idx = day_offset // 30
+
+            # Group keys for aggregation
+            df_ts["window_idx"] = window_idx
+
+            agg_funcs = {
+                "tmin": "min",
+                "tmax": "max",
+                "tavg": "mean",
+                "prec_sum": "sum",
+                "prec_max": "max",
+                "rad": "mean",
+                "cwb": "mean",
+                "gdd": "sum",
+                "cum_gdd": "max",
+                "cum_prec": "max",
+                "cum_cwb": "mean",
+                "ndvi": "mean",
+                "cum_ndvi": "max",
+                "fpar": "mean",
+                "cum_fpar": "max",
+                "ssm": "mean",
+                "tmin_lt_0": "sum",
+                "tmax_gt_35": "sum",
+                "prec_lt_1": "sum",
+            }
+
+            # Only keep aggregation keys that actually exist in the dataframe
+            agg_funcs = {col: fn for col, fn in agg_funcs.items() if col in df_ts.columns}
+
+            # We want to perform the aggregation grouping by KEY_LOC, KEY_YEAR, window_idx
             df_ts = df_ts.reset_index()
-            df_ts = aggregate_time_series_data(df_ts, aggregate_time_series_to)
-            # Restore MultiIndex (location, year, date)
-            df_ts = df_ts.set_index([KEY_LOC, KEY_YEAR, "date"]).sort_index()
-            self._aggregate_time_series_to = aggregate_time_series_to
+
+            # Perform aggregation
+            df_ts_agg = df_ts.groupby([KEY_LOC, KEY_YEAR, "window_idx"], observed=True).agg(agg_funcs)
+
+            # Now reconstruct the date level of the index.
+            # To keep the index format compatible with standard [KEY_LOC, KEY_YEAR, "date"],
+            # we compute dates as: cutoff_date - window_idx * 30 days.
+            # Let's get cutoff_date for the grouped indices
+            df_cutoff = df_crop_season[["cutoff_date"]].copy()
+
+            df_ts_agg = df_ts_agg.join(df_cutoff, on=[KEY_LOC, KEY_YEAR])
+
+            # Set the "date" column:
+            df_ts_agg["date"] = df_ts_agg["cutoff_date"] - pd.to_timedelta(df_ts_agg.index.get_level_values("window_idx") * 30, unit="D")
+
+            # Drop window_idx and cutoff_date columns, reset index, and set back to [KEY_LOC, KEY_YEAR, "date"]
+            df_ts_agg = df_ts_agg.reset_index().drop(columns=["window_idx", "cutoff_date"])
+            df_ts = df_ts_agg.set_index([KEY_LOC, KEY_YEAR, "date"]).sort_index()
+
+            # Set the preprocessed aggregation label
+            self._aggregate_time_series_to = "expert_30d"
         else:
-            df_ts = df_ts.sort_index()
-            self._aggregate_time_series_to = None
+            # Optional aggregation to weekly / dekadal resolution
+            if aggregate_time_series_to is not None:
+                if aggregate_time_series_to not in ["week", "dekad"]:
+                    raise ValueError(
+                        f"Unsupported aggregation resolution: {aggregate_time_series_to}. "
+                        "Only 'week' and 'dekad' are supported."
+                    )
+                # Ensure "date" is a column for aggregation
+                df_ts = df_ts.reset_index()
+                df_ts = aggregate_time_series_data(df_ts, aggregate_time_series_to)
+                # Restore MultiIndex (location, year, date)
+                df_ts = df_ts.set_index([KEY_LOC, KEY_YEAR, "date"]).sort_index()
+                self._aggregate_time_series_to = aggregate_time_series_to
+            else:
+                df_ts = df_ts.sort_index()
+                self._aggregate_time_series_to = None
 
         # Replace raw time series inputs with combined time series
         non_ts_dfs[KEY_COMBINED_TS] = df_ts
@@ -898,7 +1015,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                     ts_data = {
                         col: df_loc[col].values
                         for col in df_loc.columns
-                        if col in TIME_SERIES_PREDICTORS
+                        if col in self.time_series_predictors
                     }
                     if not ts_data:
                         continue
@@ -910,10 +1027,16 @@ class CYBenchYieldDataset(BaseCropDataset):
                         num_time_steps = int(
                             np.ceil(self._max_season_window_length / 7.0)
                         )
-                    else:  # "dekad"
+                    elif self._aggregate_time_series_to == "dekad":
                         num_time_steps = int(
                             np.ceil(self._max_season_window_length / 10.0)
                         )
+                    elif self._aggregate_time_series_to == "expert_30d":
+                        num_time_steps = int(
+                            np.ceil(self._max_season_window_length / 30.0)
+                        )
+                    else:
+                        raise ValueError(f"Unknown aggregation: {self._aggregate_time_series_to}")
 
                     ts_data = trim_time_series_data(
                         ts_data, num_time_steps, list(ts_data.keys())
@@ -955,10 +1078,10 @@ class CYBenchYieldDataset(BaseCropDataset):
             "crop": sample["crop"],
             "country": sample["country"],
             "date": sample[KEY_DATES],
-            "feature_names": list(FEATURE_GROUPINGS.keys()),
+            "feature_names": list(self.feature_groupings.keys()),
             "latitude": sample["latitude"],
             "longitude": sample["longitude"],
-            "feature_groupings": FEATURE_GROUPINGS,
+            "feature_groupings": self.feature_groupings,
         }
 
         # Remove metadata from features dict.
@@ -990,7 +1113,7 @@ class CYBenchYieldDataset(BaseCropDataset):
                     for feature_name in features
                 ]
             )
-            for key, features in FEATURE_GROUPINGS.items()
+            for key, features in self.feature_groupings.items()
         }
 
         return x_grouped, y, extras
@@ -1009,12 +1132,11 @@ class CYBenchYieldDataset(BaseCropDataset):
             # Find maximum length among temporal features (tensors)
             max_len = 0
             for key, value in x_dict.items():
-                if (
-                    isinstance(value, torch.Tensor)
-                    and value.dim() == 1
-                    and len(value) > max_len
-                ):
-                    max_len = len(value)
+                if isinstance(value, torch.Tensor):
+                    if value.dim() == 2 and value.shape[-1] > max_len:
+                        max_len = value.shape[-1]
+                    elif value.dim() == 1 and key != "soil" and len(value) > max_len:
+                        max_len = len(value)
             self._sequence_length = (
                 max_len if max_len > 0 else 365
             )  # Default to 365 if no temporal features
@@ -1046,4 +1168,5 @@ class CYBenchYieldDataset(BaseCropDataset):
             train_years=self.train_years,
             val_years=self.val_years,
             test_years=self.test_years,
+            preprocess=self.preprocess,
         )
