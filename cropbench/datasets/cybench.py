@@ -493,7 +493,7 @@ class CYBenchYieldDataset(BaseCropDataset):
         # Get available years from aligned data
         self.all_years = sorted(list(set(self._df_y.index.get_level_values(KEY_YEAR))))
 
-        # Set default splits if not provided (roughly 60/20/remaining_years)
+        # Set default splits if not provided (roughly 60/20/remaining_pyears)
         # train is from 2003 - 2013 (both included, 11 years)
         # val is from 2014-2016 (both included, 3 years)
         # test is from 2017-2021 (both included, 5 years)

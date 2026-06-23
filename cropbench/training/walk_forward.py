@@ -2,6 +2,7 @@ import os
 import json
 import torch
 import numpy as np
+from typing import List
 from loguru import logger
 from omegaconf import OmegaConf, DictConfig
 from hydra.utils import instantiate
@@ -45,13 +46,18 @@ def train_walk_forward(cfg: DictConfig) -> None:
     logger.info(f"Running walk-forward evaluation on years: {test_years}")
 
     fold_metrics = {}
+    all_preds: List[float] = []
+    all_targets: List[float] = []
 
     # 2. Walk-Forward Loop
     for test_yr in test_years:
         logger.info(f"====== Walk-Forward Fold: Test Year {test_yr} ======")
 
         tr_years = [y for y in all_years if y < test_yr]
-        val_years = [test_yr - 1] if (test_yr - 1) in tr_years else tr_years[-1:]
+        # No separate val split — train on all years before test year.
+        # Val mirrors train so the DataModule has something to iterate
+        # but no data is withheld (no early stopping / checkpoint selection).
+        val_years = tr_years
         te_years = [test_yr]
 
         # Override dataset configs
@@ -59,6 +65,8 @@ def train_walk_forward(cfg: DictConfig) -> None:
         fold_cfg.dataset.train_years = tr_years
         fold_cfg.dataset.val_years = val_years
         fold_cfg.dataset.test_years = te_years
+        # Each fold has a different train set, so norm stats must be recomputed.
+        fold_cfg.preprocessing.normalize.force_recompute = True
 
         # Set trainer type back to the wrapped trainer type so it runs normally
         fold_cfg.trainer.type = wrapped_type
@@ -82,13 +90,21 @@ def train_walk_forward(cfg: DictConfig) -> None:
         try:
             wrapped_trainer(fold_cfg)
 
-            # Read back metrics.json
+            # Read back per-fold metrics
             metrics_path = os.path.join(fold_dir, "metrics.json")
             if os.path.exists(metrics_path):
                 with open(metrics_path) as f:
                     fold_metrics[test_yr] = json.load(f)["metrics"]
             else:
                 logger.warning(f"No metrics.json found for fold {test_yr}")
+
+            # Collect raw predictions for global (pooled) metric computation
+            preds_path = os.path.join(fold_dir, "predictions.json")
+            if os.path.exists(preds_path):
+                with open(preds_path) as f:
+                    p = json.load(f)
+                    all_preds.extend(p["preds"])
+                    all_targets.extend(p["targets"])
         finally:
             os.chdir(original_cwd)
 
@@ -97,6 +113,7 @@ def train_walk_forward(cfg: DictConfig) -> None:
         logger.error("No fold metrics were collected!")
         return
 
+    # Per-fold mean/std (existing behaviour)
     aggregated_metrics = {}
     first_fold = list(fold_metrics.keys())[0]
     metric_names = list(fold_metrics[first_fold].keys())
@@ -112,7 +129,26 @@ def train_walk_forward(cfg: DictConfig) -> None:
             aggregated_metrics[f"mean_{m}"] = float(np.mean(values))
             aggregated_metrics[f"std_{m}"] = float(np.std(values))
 
-    logger.info("Walk-Forward aggregated metrics: {}", aggregated_metrics)
+    # Global (pooled) metrics — CyBench-style: treat all region-years as one set
+    if all_preds and all_targets:
+        p_arr = np.array(all_preds, dtype=np.float64)
+        t_arr = np.array(all_targets, dtype=np.float64)
+        ss_res = np.sum((t_arr - p_arr) ** 2)
+        ss_tot = np.sum((t_arr - t_arr.mean()) ** 2)
+        global_r2   = float(1.0 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
+        global_mae  = float(np.mean(np.abs(t_arr - p_arr)))
+        global_mse  = float(np.mean((t_arr - p_arr) ** 2))
+        global_rmse = float(np.sqrt(global_mse))
+        aggregated_metrics["global_r2"]   = global_r2
+        aggregated_metrics["global_mae"]  = global_mae
+        aggregated_metrics["global_mse"]  = global_mse
+        aggregated_metrics["global_rmse"] = global_rmse
+        logger.info(
+            "Walk-Forward global (pooled) metrics — R²: {:.4f}  MAE: {:.4f}  RMSE: {:.4f}",
+            global_r2, global_mae, global_rmse,
+        )
+
+    logger.info("Walk-Forward per-fold mean/std metrics: {}", aggregated_metrics)
 
     # 5. Save master metrics.json in the root run folder
     master_payload = {

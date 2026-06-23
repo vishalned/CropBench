@@ -243,6 +243,10 @@ class SequenceLightningModule(pl.LightningModule):
             self.val_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
             self.test_cls_metrics = _get_metrics_from_cfg(cfg, num_classes=nc)
 
+        # Raw test predictions/targets collected for walk-forward global metric computation.
+        self._test_preds: List[torch.Tensor] = []
+        self._test_targets: List[torch.Tensor] = []
+
     def forward(
         self,
         x_dict: Dict[str, torch.Tensor],
@@ -284,6 +288,8 @@ class SequenceLightningModule(pl.LightningModule):
                 self.val_reg_metrics.update(pred, tgt)
             elif stage == "test":
                 self.test_reg_metrics.update(pred, tgt)
+                self._test_preds.append(pred.detach().cpu())
+                self._test_targets.append(tgt.detach().cpu())
         else:
             loss = self.loss_fn(logits, y.long())
             tgt = y.detach().long()
@@ -353,6 +359,10 @@ class SequenceLightningModule(pl.LightningModule):
     def on_validation_epoch_end(self) -> None:
         self._log_reg_epoch_metrics("val")
         self._log_cls_epoch_metrics("val")
+
+    def on_test_epoch_start(self) -> None:
+        self._test_preds = []
+        self._test_targets = []
 
     def on_test_epoch_end(self) -> None:
         self._log_reg_epoch_metrics("test")

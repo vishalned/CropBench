@@ -79,6 +79,8 @@ def train_nn(cfg: DictConfig) -> None:
         callbacks=[RichModelSummary(max_depth=2), RichProgressBar(
             leave=True,
         )],
+        gradient_clip_val=cfg.trainer.get("gradient_clip_val", None),
+        deterministic=cfg.trainer.deterministic
     )
 
     # Fit + test
@@ -102,3 +104,10 @@ def train_nn(cfg: DictConfig) -> None:
         }
         with open("metrics.json", "w") as f:
             json.dump(metrics_payload, f, indent=2)
+
+    # Save raw predictions for walk-forward global metric aggregation.
+    if model._test_preds:
+        preds = torch.cat(model._test_preds).tolist()
+        targets = torch.cat(model._test_targets).tolist()
+        with open("predictions.json", "w") as f:
+            json.dump({"preds": preds, "targets": targets}, f)
