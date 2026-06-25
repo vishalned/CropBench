@@ -22,11 +22,11 @@ preprocessing:
   feature_selection:
     use_feature_selection: true
     features_to_keep:
-      meteo: all
+      meteo: ["tmin", "tmax", "tavg", "prec", "rad"]
       fpar: all
-      ndvi: all #[]
-      soil_moisture: all #[]
-      soil: all #[]
+      ndvi: []
+      soil_moisture: []
+      soil: []
 
 task_type: regression
 model_type: matrix

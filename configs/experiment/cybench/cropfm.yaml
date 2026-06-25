@@ -48,3 +48,14 @@ model:
     #   modality_name: geo
     #   latitude_key: latitude
     #   longitude_key: longitude
+
+trainer:
+  max_epochs: 20
+  optimizer_type: adam
+  lr: 0.0001
+  weight_decay: 1e-4
+  use_scheduler: false
+  scheduler:
+    warmup_epochs: 10
+    min_lr: 1e-6
+    total_epochs: 75

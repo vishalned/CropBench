@@ -99,6 +99,9 @@ def train_fm(cfg: DictConfig) -> None:
     )
 
     # Fit + test
+    sklearn_preds: torch.Tensor | None = None
+    sklearn_targets: torch.Tensor | None = None
+
     if getattr(backbone, "finetune_method", "full") in ["rf", "xgboost"]:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         # Tie the sklearn head's random_state to cfg.seed so that sweeping
@@ -117,7 +120,9 @@ def train_fm(cfg: DictConfig) -> None:
         preds, ys, probs = backbone.predict_features(
             dm.test_dataloader(), device=device, cache_path=test_cache
         )
-        
+        sklearn_preds = preds
+        sklearn_targets = ys
+
         from cropbench.training.lightning_utils import _get_metrics_from_cfg
         metrics_col = _get_metrics_from_cfg(cfg, num_classes=dm.num_classes)
         metrics_col = metrics_col.to("cpu")
@@ -167,3 +172,15 @@ def train_fm(cfg: DictConfig) -> None:
         }
         with open("metrics.json", "w") as f:
             json.dump(metrics_payload, f, indent=2)
+
+    # Save raw predictions for walk-forward global metric aggregation.
+    if sklearn_preds is not None:
+        # sklearn (rf / xgboost) path — preds/targets already collected above
+        with open("predictions.json", "w") as f:
+            json.dump({"preds": sklearn_preds.tolist(), "targets": sklearn_targets.tolist()}, f)
+    elif model._test_preds:
+        # Lightning path
+        preds_out = torch.cat(model._test_preds).tolist()
+        targets_out = torch.cat(model._test_targets).tolist()
+        with open("predictions.json", "w") as f:
+            json.dump({"preds": preds_out, "targets": targets_out}, f)
