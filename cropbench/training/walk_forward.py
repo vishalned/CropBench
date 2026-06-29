@@ -67,6 +67,11 @@ def train_walk_forward(cfg: DictConfig) -> None:
         fold_cfg.dataset.test_years = te_years
         # Each fold has a different train set, so norm stats must be recomputed.
         fold_cfg.preprocessing.normalize.force_recompute = True
+        
+        # Disable validation evaluation for walk-forward since val_years == tr_years
+        OmegaConf.set_struct(fold_cfg, False)
+        fold_cfg.eval_on_val = False
+        OmegaConf.set_struct(fold_cfg, True)
 
         # Set trainer type back to the wrapped trainer type so it runs normally
         fold_cfg.trainer.type = wrapped_type

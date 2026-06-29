@@ -64,8 +64,6 @@ class YieldSATDataset(Dataset):
         self.nc_path = self.root / country / "merged" / NC_FILENAME
         if not self.nc_path.exists():
             raise FileNotFoundError(f"NetCDF not found: {self.nc_path}")
-            
-        self._h5_file = None 
 
         self.bands = bands if bands is not None else list(ALL_BANDS)
         self.feature_groupings = (
@@ -127,6 +125,16 @@ class YieldSATDataset(Dataset):
 
         # Store ONLY the valid indices in RAM
         self._indices = np.where(mask)[0]
+
+        print("Loading split data into RAM...")
+        with h5py.File(self.nc_path, 'r') as f:
+            self._samples = f['sample'][self._indices]
+            self._targets = f['target'][self._indices]
+            self._crops = f['crop'][self._indices]
+            self._farms = f['farm_identifier'][self._indices]
+            self._seeds = f['seeding_date'][self._indices]
+            self._harvs = f['harvesting_date'][self._indices]
+            self._uuids = f['index'][self._indices]
 
         if self.normalize:
             all_mean = ds["stats-mean"].values
@@ -190,25 +198,8 @@ class YieldSATDataset(Dataset):
 
     def __getitem__(self, idx: int) -> Tuple[Dict[str, torch.Tensor], torch.Tensor, Dict[str, Any]]:
         
-        # ------------------------------------------------------------------
-        # LAZY INITIALIZATION: Open h5py file ONLY inside the worker process
-        # ------------------------------------------------------------------
-        if self._h5_file is None:
-            # swmr=True enables Single-Writer/Multiple-Reader, critical for parallel dataloading
-            self._h5_file = h5py.File(self.nc_path, 'r', swmr=True)
-            self._h5_sample = self._h5_file['sample']
-            self._h5_target = self._h5_file['target']
-            self._h5_crop = self._h5_file['crop']
-            self._h5_farm = self._h5_file['farm_identifier']
-            self._h5_seed = self._h5_file['seeding_date']
-            self._h5_harv = self._h5_file['harvesting_date']
-            self._h5_index = self._h5_file['index']
-
-        global_idx = int(self._indices[idx])
-
-        # 1. Read directly from the disk chunks via h5py. 
-        # We read all bands for this pixel first, then slice, which is usually faster for contiguous HDF5 blocks.
-        sample_raw = self._h5_sample[global_idx, :, :] 
+        # 1. Read directly from the in-memory arrays
+        sample_raw = self._samples[idx, :, :] 
         x_flat = sample_raw[:, self._band_pos].astype(np.float32)
 
         if self.normalize:
@@ -222,15 +213,15 @@ class YieldSATDataset(Dataset):
             for grp, local_idx in self._group_indices.items()
         }
 
-        # 2. Extract targets and scalar metadata from disk
-        y = torch.tensor([float(self._h5_target[global_idx])], dtype=torch.float32)
+        # 2. Extract targets and scalar metadata from RAM
+        y = torch.tensor([float(self._targets[idx])], dtype=torch.float32)
         dates = torch.from_numpy(self._cached_dates[idx])
 
-        crop_code = int(self._h5_crop[global_idx])
+        crop_code = int(self._crops[idx])
         crop_name = self.crop_code_to_name.get(crop_code, str(crop_code))
         
-        # Decode the string index safely from HDF5 bytes
-        uuid_bytes = self._h5_index[global_idx]
+        # Decode the string index safely from bytes
+        uuid_bytes = self._uuids[idx]
         uuid_str = uuid_bytes.decode('utf-8') if isinstance(uuid_bytes, bytes) else str(uuid_bytes)
 
         extras: Dict[str, Any] = {
@@ -241,10 +232,10 @@ class YieldSATDataset(Dataset):
             "index":             uuid_str,
             "crop":              crop_name,
             "year":              int(self._cached_years[idx]),
-            "farm_identifier":   int(self._h5_farm[global_idx]),
+            "farm_identifier":   int(self._farms[idx]),
             "country":           self.country,
-            "seeding_date":      int(self._h5_seed[global_idx]),
-            "harvesting_date":   int(self._h5_harv[global_idx]),
+            "seeding_date":      int(self._seeds[idx]),
+            "harvesting_date":   int(self._harvs[idx]),
         }
 
         return x, y, extras

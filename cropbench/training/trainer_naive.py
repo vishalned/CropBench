@@ -52,12 +52,14 @@ def train_naive(cfg: DictConfig) -> None:
     if cfg.model_type == "matrix":
         logger.debug("Converting train and test sets to matrix format")
         X_train, y_train, _ = dataset_to_matrix(splits["train"], max_samples=None)
+        X_val, y_val, _ = dataset_to_matrix(splits["val"], max_samples=None)
         X_test, y_test, _ = dataset_to_matrix(splits["test"], max_samples=None)
 
     elif cfg.model_type == "sequence":
         # For GDD or other classic sequence baselines that consume (T, F) arrays
         logger.debug("Collecting sequences from train and test sets for sequence model")
         X_train, y_train = collect_sequences(splits["train"])
+        X_val, y_val = collect_sequences(splits["val"])
         X_test, y_test = collect_sequences(splits["test"])
     elif cfg.model_type == "year_trend":
         # For linear trend baselines that use only year/harvest_year and targets
@@ -66,6 +68,7 @@ def train_naive(cfg: DictConfig) -> None:
             "Collecting years (key='{}') and targets for year-trend model", year_key
         )
         X_train, y_train = collect_years_and_targets(splits["train"], year_key=year_key)
+        X_val, y_val = collect_years_and_targets(splits["val"], year_key=year_key)
         X_test, y_test = collect_years_and_targets(splits["test"], year_key=year_key)
     else:
         raise ValueError(f"Unknown model_type: {cfg.model_type}")
@@ -96,50 +99,54 @@ def train_naive(cfg: DictConfig) -> None:
             metrics_dict[name] = metric
         return MetricCollection(metrics_dict)
 
-    if is_regression:
-        preds = model.predict(X_test)
-        y_pred_t = torch.from_numpy(np.asarray(preds, dtype=np.float32))
-        y_true_t = torch.from_numpy(np.asarray(y_test, dtype=np.float32))
-        metric_collection = _get_metrics_from_cfg(cfg)
-        metric_collection.update(y_pred_t, y_true_t)
-        results = metric_collection.compute()
-    else:
-        y_true_t = torch.from_numpy(np.asarray(y_test, dtype=np.int64))
-        num_classes = int(resolve_dataset_attr(splits["train"], "num_classes", 1))
+    def evaluate_split(X, y_true, prefix="test"):
+        results_dict = {}
+        if is_regression:
+            preds = model.predict(X)
+            y_pred_t = torch.from_numpy(np.asarray(preds, dtype=np.float32))
+            y_true_t = torch.from_numpy(np.asarray(y_true, dtype=np.float32))
+            metric_collection = _get_metrics_from_cfg(cfg)
+            metric_collection.update(y_pred_t, y_true_t)
+            res = metric_collection.compute()
+            results_dict.update({f"{prefix}_{k}": v for k, v in res.items()})
+        else:
+            y_true_t = torch.from_numpy(np.asarray(y_true, dtype=np.int64))
+            num_classes = int(resolve_dataset_attr(splits["train"], "num_classes", 1))
 
-        # Always compute top-1 from hard class predictions (matches old behavior).
-        preds = model.predict(X_test)
-        y_pred_labels_t = torch.from_numpy(np.asarray(preds, dtype=np.int64))
-        metric_collection = _get_metrics_from_cfg(cfg, num_classes=num_classes)
-        metric_collection.update(y_pred_labels_t, y_true_t)
-        results = metric_collection.compute()
+            preds = model.predict(X)
+            y_pred_labels_t = torch.from_numpy(np.asarray(preds, dtype=np.int64))
+            metric_collection = _get_metrics_from_cfg(cfg, num_classes=num_classes)
+            metric_collection.update(y_pred_labels_t, y_true_t)
+            res = metric_collection.compute()
+            results_dict.update({f"{prefix}_{k}": v for k, v in res.items()})
 
-        # Try computing score-based metrics (e.g. AUROC, Top3) if predict_proba is available
-        score_arr = None
-        if hasattr(model, "_clf") and hasattr(model._clf, "predict_proba"):
-            score_arr = model._clf.predict_proba(X_test)
-        elif hasattr(model, "predict_proba"):
-            score_arr = model.predict_proba(X_test)
+            score_arr = None
+            if hasattr(model, "_clf") and hasattr(model._clf, "predict_proba"):
+                score_arr = model._clf.predict_proba(X)
+            elif hasattr(model, "predict_proba"):
+                score_arr = model.predict_proba(X)
 
-        if score_arr is not None:
-            y_score_t = torch.from_numpy(np.asarray(score_arr, dtype=np.float32))
-            if y_score_t.ndim == 2 and y_score_t.shape[1] == num_classes:
-                # AUROC requires soft probability labels, so we evaluate it separately here
-                if "AUROC" in cfg.metrics:
-                    from functools import partial
-                    metric_cfg = cfg.metrics["AUROC"]
-                    auroc_metric = instantiate(metric_cfg)
-                    if isinstance(auroc_metric, partial):
-                        auroc_metric = auroc_metric(num_classes=num_classes)
-                    
-                    auroc_metric.update(y_score_t, y_true_t)
-                    results["AUROC"] = auroc_metric.compute()
-            else:
-                logger.warning(
-                    "predict_proba shape {} does not match num_classes {}",
-                    tuple(y_score_t.shape),
-                    num_classes,
-                )
+            if score_arr is not None:
+                y_score_t = torch.from_numpy(np.asarray(score_arr, dtype=np.float32))
+                if y_score_t.ndim == 2 and y_score_t.shape[1] == num_classes:
+                    if "AUROC" in cfg.metrics:
+                        from functools import partial
+                        metric_cfg = cfg.metrics["AUROC"]
+                        auroc_metric = instantiate(metric_cfg)
+                        if isinstance(auroc_metric, partial):
+                            auroc_metric = auroc_metric(num_classes=num_classes)
+                        auroc_metric.update(y_score_t, y_true_t)
+                        results_dict[f"{prefix}_AUROC"] = auroc_metric.compute()
+                else:
+                    logger.warning(
+                        f"predict_proba shape {y_score_t.shape} does not match num_classes {num_classes}"
+                    )
+        return results_dict
+
+    results = {}
+    results.update(evaluate_split(X_test, y_test, prefix="test"))
+    if cfg.get("eval_on_val", True):
+        results.update(evaluate_split(X_val, y_val, prefix="val"))
 
 
     print("--------------------------------")

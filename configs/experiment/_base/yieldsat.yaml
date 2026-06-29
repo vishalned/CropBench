@@ -12,7 +12,7 @@ preprocessing:
     use_spatial_flatten: false
   normalize:
     use_normalize: false
-    force_recompute: false
+    force_recompute: true
   feature_selection:
     use_feature_selection: true
     features_to_keep:

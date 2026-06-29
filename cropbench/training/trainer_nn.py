@@ -85,7 +85,15 @@ def train_nn(cfg: DictConfig) -> None:
 
     # Fit + test
     trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"))
-    test_results = trainer.test(model, datamodule=dm)
+    val_results_list = trainer.validate(model, datamodule=dm) if cfg.get("eval_on_val", True) else []
+    test_results_list = trainer.test(model, datamodule=dm)
+
+    combined_results = {}
+    if test_results_list:
+        combined_results.update(test_results_list[0])
+    if val_results_list:
+        combined_results.update(val_results_list[0])
+    test_results = [combined_results] if combined_results else []
 
     # test_results is a list of dicts (one per dataloader); take the first.
     if test_results:

@@ -35,7 +35,7 @@ def apply_preprocessing(ds: Dataset, cfg: DictConfig, split: str = "train") -> D
         logger.debug("Applying normalization (stats computed pre-aggregation)")
         if normalize_cfg.get("normalize_stats_path") is None:
             normalize_cfg.normalize_stats_path = (
-                Path(cfg.dataset.root_dir) / "train_normalizer_stats.json"
+                Path.cwd() / "train_normalizer_stats.json"
             )
         # Only ever recompute stats on train split
         if split != "train":

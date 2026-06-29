@@ -111,9 +111,11 @@ def train_fm(cfg: DictConfig) -> None:
             backbone._sklearn_head.set_params(random_state=cfg.seed)
         if cfg.get("cache_features", True):
             train_cache = _build_feature_cache_path(cfg, "train")
+            val_cache = _build_feature_cache_path(cfg, "val")
             test_cache  = _build_feature_cache_path(cfg, "test")
         else:
             train_cache = None
+            val_cache = None
             test_cache = None
         backbone.fit_features(dm, device=device, cache_path=train_cache)
 
@@ -122,29 +124,73 @@ def train_fm(cfg: DictConfig) -> None:
         )
         sklearn_preds = preds
         sklearn_targets = ys
+        
+        val_preds, val_ys, val_probs = None, None, None
+        if cfg.get("eval_on_val", True):
+            val_preds, val_ys, val_probs = backbone.predict_features(
+                dm.val_dataloader(), device=device, cache_path=val_cache
+            )
 
         from cropbench.training.lightning_utils import _get_metrics_from_cfg
-        metrics_col = _get_metrics_from_cfg(cfg, num_classes=dm.num_classes)
-        metrics_col = metrics_col.to("cpu")
         
+        # Calculate test metrics
+        metrics_col = _get_metrics_from_cfg(cfg, num_classes=dm.num_classes).to("cpu")
         if task_type == "regression":
-            metrics_col.update(preds.float(), ys.float())
-            results = metrics_col.compute()
+            preds_f = preds.float()
+            ys_f = ys.float()
+            if preds_f.dim() > 1 and preds_f.size(-1) == 1:
+                preds_f = preds_f.squeeze(-1)
+            if ys_f.dim() > 1 and ys_f.size(-1) == 1:
+                ys_f = ys_f.squeeze(-1)
+            metrics_col.update(preds_f, ys_f)
+            test_results_raw = metrics_col.compute()
         else:
-            results = {}
+            test_results_raw = {}
             for m_name, m_obj in metrics_col.items():
                 if m_name in ["AUROC", "top3_accuracy"]:
                     if probs is not None:
                         m_obj.update(probs.float(), ys.long())
-                        results[m_name] = m_obj.compute()
+                        test_results_raw[m_name] = m_obj.compute()
                 else:
                     m_obj.update(preds.long(), ys.long())
-                    results[m_name] = m_obj.compute()
+                    test_results_raw[m_name] = m_obj.compute()
         
-        test_results = [{f"test_{k}": v for k, v in results.items()}]
+        # Calculate val metrics
+        val_results_raw = {}
+        if cfg.get("eval_on_val", True) and val_preds is not None:
+            metrics_col.reset()
+            if task_type == "regression":
+                val_preds_f = val_preds.float()
+                val_ys_f = val_ys.float()
+                if val_preds_f.dim() > 1 and val_preds_f.size(-1) == 1:
+                    val_preds_f = val_preds_f.squeeze(-1)
+                if val_ys_f.dim() > 1 and val_ys_f.size(-1) == 1:
+                    val_ys_f = val_ys_f.squeeze(-1)
+                metrics_col.update(val_preds_f, val_ys_f)
+                val_results_raw = metrics_col.compute()
+            else:
+                for m_name, m_obj in metrics_col.items():
+                    if m_name in ["AUROC", "top3_accuracy"]:
+                        if val_probs is not None:
+                            m_obj.update(val_probs.float(), val_ys.long())
+                            val_results_raw[m_name] = m_obj.compute()
+                    else:
+                        m_obj.update(val_preds.long(), val_ys.long())
+                        val_results_raw[m_name] = m_obj.compute()
+
+        combined_results = {f"test_{k}": v for k, v in test_results_raw.items()}
+        combined_results.update({f"val_{k}": v for k, v in val_results_raw.items()})
+        test_results = [combined_results]
     else:
         trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"))
-        test_results = trainer.test(model, datamodule=dm)
+        val_results_list = trainer.validate(model, datamodule=dm) if cfg.get("eval_on_val", True) else []
+        test_results_list = trainer.test(model, datamodule=dm)
+        combined_results = {}
+        if test_results_list:
+            combined_results.update(test_results_list[0])
+        if val_results_list:
+            combined_results.update(val_results_list[0])
+        test_results = [combined_results] if combined_results else []
 
     # test_results is a list of dicts (one per dataloader); take the first.
     if test_results:

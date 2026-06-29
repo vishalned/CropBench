@@ -18,7 +18,7 @@ task: regression
 preprocessing:
   normalize:
     use_normalize: true
-    force_recompute: false # set to true to recompute the stats
+    force_recompute: true # set to true to recompute the stats
   feature_selection:
     use_feature_selection: true
     features_to_keep:

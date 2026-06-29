@@ -1,10 +1,10 @@
 #!/bin/bash
 
-#SBATCH --job-name=run_breizhcrop_cropfm
-#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_breizhcrop_cropfm_%j.out
-#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_breizhcrop_cropfm_%j.err
+#SBATCH --job-name=run_yieldsat_cropfm
+#SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_yieldsat_cropfm_%j.out
+#SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/run_yieldsat_cropfm_%j.err
 #SBATCH --ntasks=1
-#SBATCH --mem=64G
+#SBATCH --mem=128G
 #SBATCH --partition=gpu_a100
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
@@ -34,10 +34,11 @@ EXPERIMENTS=(
     # "yieldmapping/lstm"
     # "yieldmapping/transformer"
     # "cybench/cropfm"
-    "breizhcrop/cropfm"
+    # "breizhcrop/cropfm"
+    "yieldsat/cropfm"
     # "phenology/cropfm"
 )
 
 experiment_list=$(IFS=,; echo "${EXPERIMENTS[*]}")
 echo "Running foundation-model baselines: $experiment_list"
-python -u train.py -m +experiment="$experiment_list" batch_size=512 subsample.train=50000 subsample.val=50000 subsample.test=50000 num_workers=8
+python -u train.py -m +experiment="$experiment_list" batch_size=512 model.finetune_method=full trainer.stage2.lr=1e-4 trainer.warmup_epochs=0 trainer.max_epochs=50

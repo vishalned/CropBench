@@ -23,7 +23,7 @@ model:
     # Any downstream channel not listed here is ignored (left as 0 in
     # pretrained feature space, and if nothing matches we skip the modality).
     downstream_features:
-      meteo: ["tmin", "tmax", "tavg", "prec", "cwb", "rad"]
+      meteo: ["tmin", "tmax", "tavg", "prec", "rad"]
       fpar: ["fpar"]
 
     feature_mapping:
@@ -59,3 +59,9 @@ trainer:
     warmup_epochs: 10
     min_lr: 1e-6
     total_epochs: 75
+  
+  warmup_epochs: 0
+  stage1:
+    lr: 1e-3
+  stage2:
+    lr: 1e-4
