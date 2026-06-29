@@ -214,7 +214,7 @@ class YieldSATDataset(Dataset):
         }
 
         # 2. Extract targets and scalar metadata from RAM
-        y = torch.tensor([float(self._targets[idx])], dtype=torch.float32)
+        y = torch.tensor(float(self._targets[idx]), dtype=torch.float32)
         dates = torch.from_numpy(self._cached_dates[idx])
 
         crop_code = int(self._crops[idx])
