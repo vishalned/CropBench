@@ -37,6 +37,9 @@ def train_walk_forward(cfg: DictConfig) -> None:
     
     # Extract unique years
     all_years = base_ds.all_years
+    
+    # print(all_years)
+    # exit()
 
     # Determine test years to run
     start_year = cfg.trainer.get("start_year", all_years[-5])

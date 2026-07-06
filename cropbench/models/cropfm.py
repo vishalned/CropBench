@@ -21,7 +21,7 @@ Usage:
 """
 
 import math
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Union
 from loguru import logger
 
 import numpy as np
@@ -494,11 +494,17 @@ class CropFMBackbonePooled(nn.Module):
         max_sequence_length: int = 512,
         use_pos_embedding: bool = True,
         finetune_method: str = "full", # or -> linear_probing, lora, rf, xgboost, full
+        rf_n_estimators: int = 500,
+        rf_max_samples: Optional[Union[int, float]] = 50000,
+        rf_n_jobs: int = -1,
         **kwargs: Any,
     ):
         super().__init__()
         self.num_classes = num_classes
         self.finetune_method = finetune_method
+        self.rf_n_estimators = rf_n_estimators
+        self.rf_max_samples = rf_max_samples
+        self.rf_n_jobs = rf_n_jobs
 
         # 1. Parse Modality Config
         self.modalities_config = modalities_config
@@ -600,18 +606,21 @@ class CropFMBackbonePooled(nn.Module):
         elif self.finetune_method in ["rf", "xgboost"]:
             self.freeze_all()
             if self.finetune_method == "rf":
+                rf_kwargs = {
+                    "n_estimators": self.rf_n_estimators,
+                    "max_features": 0.3,
+                    "n_jobs": self.rf_n_jobs,
+                }
+                if self.rf_max_samples is not None:
+                    rf_kwargs["max_samples"] = self.rf_max_samples
+                    rf_kwargs["bootstrap"] = True
+
                 if num_classes > 1:
                     from sklearn.ensemble import RandomForestClassifier
-                    self._sklearn_head = RandomForestClassifier(
-                        n_estimators=500,
-                        max_features=0.3
-                    )
+                    self._sklearn_head = RandomForestClassifier(**rf_kwargs)
                 else:
                     from sklearn.ensemble import RandomForestRegressor
-                    self._sklearn_head = RandomForestRegressor(
-                        n_estimators=500,
-                        max_features=0.3
-                    )
+                    self._sklearn_head = RandomForestRegressor(**rf_kwargs)
             else:
                 import xgboost as xgb
                 if num_classes > 1:

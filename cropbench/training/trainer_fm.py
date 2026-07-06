@@ -12,7 +12,7 @@ from cropbench.training.lightning_utils import (
     TimeSeriesDataModule,
     FMLightningModule,
 )
-from pytorch_lightning.callbacks import RichProgressBar
+from pytorch_lightning.callbacks import RichProgressBar, ModelCheckpoint, EarlyStopping
 
 
 torch.set_float32_matmul_precision('high')
@@ -86,6 +86,28 @@ def train_fm(cfg: DictConfig) -> None:
         cfg=cfg,
     )
 
+    callbacks = [RichProgressBar(leave=True)]
+
+    if cfg.trainer.get("use_early_stopping", False):
+        es = cfg.trainer.get("early_stopping", {})
+        callbacks.append(EarlyStopping(
+            monitor=es.get("monitor", "val_rmse"),
+            patience=int(es.get("patience", 10)),
+            mode=es.get("mode", "min"),
+        ))
+
+    use_ckpt = cfg.trainer.get("use_model_checkpoint", False)
+    ckpt_callback = None
+    if use_ckpt:
+        mc = cfg.trainer.get("model_checkpoint", {})
+        ckpt_callback = ModelCheckpoint(
+            monitor=mc.get("monitor", "val_rmse"),
+            mode=mc.get("mode", "min"),
+            save_top_k=int(mc.get("save_top_k", 1)),
+        )
+        callbacks.append(ckpt_callback)
+
+
     # Trainer
     trainer = pl.Trainer(
         max_epochs=cfg.trainer.max_epochs,
@@ -93,12 +115,9 @@ def train_fm(cfg: DictConfig) -> None:
         devices=cfg.trainer.devices,
         log_every_n_steps=cfg.trainer.log_every_n_steps,
         num_sanity_val_steps=0,
-        callbacks=[RichProgressBar(
-            leave=True,
-        )],
+        callbacks=callbacks,
     )
 
-    # Fit + test
     sklearn_preds: torch.Tensor | None = None
     sklearn_targets: torch.Tensor | None = None
 
@@ -183,8 +202,9 @@ def train_fm(cfg: DictConfig) -> None:
         test_results = [combined_results]
     else:
         trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"))
-        val_results_list = trainer.validate(model, datamodule=dm) if cfg.get("eval_on_val", True) else []
-        test_results_list = trainer.test(model, datamodule=dm)
+        best_ckpt = "best" if use_ckpt else None
+        val_results_list = trainer.validate(model, datamodule=dm, ckpt_path=best_ckpt) if cfg.get("eval_on_val", True) else []
+        test_results_list = trainer.test(model, datamodule=dm, ckpt_path=best_ckpt)
         combined_results = {}
         if test_results_list:
             combined_results.update(test_results_list[0])

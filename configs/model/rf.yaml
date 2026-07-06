@@ -1,4 +1,6 @@
 _target_: cropbench.models.RandomForestBaseline
 n_estimators: 500
 max_depth:
+max_samples: 50000
+n_jobs: -1
 random_state: ${seed}

@@ -23,3 +23,19 @@ stage1:
 stage2:
   lr: 1e-4
 
+# ---- Early Stopping ----
+# Set use_early_stopping: true to stop when val_rmse stops improving.
+use_early_stopping: false
+early_stopping:
+  monitor: val_rmse
+  patience: 10
+  mode: min
+
+# ---- Model Checkpointing ----
+# Set use_model_checkpoint: true to save the best checkpoint and run
+# val/test with those weights instead of the final epoch weights.
+use_model_checkpoint: false
+model_checkpoint:
+  monitor: val_rmse
+  mode: min
+  save_top_k: 1
