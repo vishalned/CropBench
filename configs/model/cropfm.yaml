@@ -35,6 +35,7 @@ use_pos_embedding: true
 pretrained_ckpt_path: "/home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global_depth2_emb128_structuredmasking/model_checkpoints/last.ckpt"
 
 finetune_method: "rf" # "full" or "rf" or "xgboost"
+rf_max_samples: 50000
 # global pretrain
 # pretrained_ckpt_path: /gpfs/home2/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global/model_checkpoints/last.ckpt
 # pretrained_ckpt_path: null

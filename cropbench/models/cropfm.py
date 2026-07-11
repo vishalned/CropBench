@@ -1200,6 +1200,11 @@ class CropFMBackbonePooled(nn.Module):
             np.savez(cache_path, X=X, Y=Y)
             logger.info(f"Saved train features to cache: {cache_path}")
 
+        # Ensure max_samples doesn't exceed dataset size for RF
+        if self.finetune_method == "rf" and self.rf_max_samples is not None:
+            if isinstance(self.rf_max_samples, int) and self.rf_max_samples > len(X):
+                self._sklearn_head.set_params(max_samples=len(X))
+
         self._sklearn_head.fit(X, Y)
 
     def predict_features(self, dataloader, device="cuda", cache_path=None):

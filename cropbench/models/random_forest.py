@@ -80,6 +80,11 @@ class RandomForestBaseline:
             X.shape,
             y.shape,
         )
+        # Ensure max_samples doesn't exceed dataset size
+        if hasattr(self._clf, "max_samples") and self._clf.max_samples is not None:
+            if isinstance(self._clf.max_samples, int) and self._clf.max_samples > X.shape[0]:
+                self._clf.set_params(max_samples=X.shape[0])
+
         self._clf.fit(X, y)
         return self
 

@@ -169,3 +169,10 @@ def train_naive(cfg: DictConfig) -> None:
     }
     with open("metrics.json", "w") as f:
         json.dump(metrics_payload, f, indent=2)
+
+    # Save predictions for walk-forward global metric aggregation
+    if is_regression:
+        test_preds = model.predict(X_test).tolist()
+        test_targets = y_test.tolist() if hasattr(y_test, "tolist") else list(y_test)
+        with open("predictions.json", "w") as f:
+            json.dump({"preds": test_preds, "targets": test_targets}, f)
