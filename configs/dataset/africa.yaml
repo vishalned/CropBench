@@ -5,3 +5,12 @@ country: ghana
 resize_planet: false
 calculate_bands: false
 normalize: true
+
+# Modality roles (used by deep learning models, not naive models)
+modality_roles:
+  temporal:
+    - sentinel2
+    - sentinel1
+    - planet
+  static: []
+

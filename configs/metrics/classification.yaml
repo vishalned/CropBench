@@ -1,0 +1,21 @@
+accuracy:
+  _target_: torchmetrics.classification.MulticlassAccuracy
+  _partial_: true
+  average: micro
+
+accuracy_per_class:
+  _target_: torchmetrics.classification.MulticlassAccuracy
+  _partial_: true
+  average: none
+
+f1_score:
+  _target_: torchmetrics.classification.MulticlassF1Score
+  _partial_: true
+  average: macro # micro f1score is equivalent to accuracy. Macro here accounts for class imbalance.
+
+AUROC:
+  _target_: torchmetrics.classification.MulticlassAUROC
+  _partial_: true
+  average: macro
+  
+  

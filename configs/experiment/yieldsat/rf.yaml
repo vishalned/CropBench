@@ -1,0 +1,4 @@
+# @package _global_
+defaults:
+  - _base/yieldsat
+  - _self_

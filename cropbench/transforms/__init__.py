@@ -22,8 +22,9 @@ from .normalization import (
     load_dataset_stats,
 )
 from .aggregation import TemporalAggregationDataset, SpatialFlatteningDataset
-from .views import dataset_to_matrix
+from .views import dataset_to_matrix, dataset_to_matrix_dataloader
 from .views import collect_sequences, collect_years_and_targets
+from .selection import FeatureSelectionDataset
 
 __all__ = [
     "DEFAULT_EPS",
@@ -32,7 +33,9 @@ __all__ = [
     "load_dataset_stats",
     "TemporalAggregationDataset",
     "SpatialFlatteningDataset",
+    "FeatureSelectionDataset",
     "dataset_to_matrix",
+    "dataset_to_matrix_dataloader",
     "collect_sequences",
     "collect_years_and_targets",
 ]

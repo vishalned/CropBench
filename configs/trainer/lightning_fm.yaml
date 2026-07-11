@@ -1,24 +1,41 @@
 type: lightning_fm
-max_epochs: 50
+max_epochs: 20
 accelerator: auto
 devices: 1
 precision: 32
 
 lr: 1e-3
-weight_decay: 0.0
-log_every_n_steps: 50
+weight_decay: 1e-4
+log_every_n_steps: 10
+resume_ckpt_path: null
 
 
 
 # warmup here is :
-# stage 1: unfreeze the tokenizer and head for 10 epochs
-# stage 2: unfreeze the encoder for the rest of the epochs
-# if warmup_epochs is 0, then we skip the warmup and finetune the model from the start
-# if warmup_epochs is 0, then we only use stage1 and unfreeze everything
-warmup_epochs: 10
+# stage 1: unfreeze the tokenizer and head for N epochs (head only)
+# stage 2: unfreeze the encoder for the rest of the epochs (full model)
+# if warmup_epochs is 0, unfreeze everything from epoch 0 and use stage2.lr throughout
+warmup_epochs: 0
 
 stage1:
   lr: 1e-3
 
 stage2:
-  lr: 5e-6
+  lr: 1e-4
+
+# ---- Early Stopping ----
+# Set use_early_stopping: true to stop when val_rmse stops improving.
+use_early_stopping: false
+early_stopping:
+  monitor: val_rmse
+  patience: 10
+  mode: min
+
+# ---- Model Checkpointing ----
+# Set use_model_checkpoint: true to save the best checkpoint and run
+# val/test with those weights instead of the final epoch weights.
+use_model_checkpoint: false
+model_checkpoint:
+  monitor: val_rmse
+  mode: min
+  save_top_k: 1

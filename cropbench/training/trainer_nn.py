@@ -13,7 +13,7 @@ from cropbench.training.lightning_utils import (
 )
 import json
 from typing import Dict, List
-from pytorch_lightning.callbacks import RichModelSummary
+from pytorch_lightning.callbacks import RichModelSummary, RichProgressBar
 
 
 def _infer_input_size(
@@ -40,7 +40,7 @@ def train_nn(cfg: DictConfig) -> None:
     Train a neural network model.
     """
 
-    pl.seed_everything(cfg.seed)
+    pl.seed_everything(cfg.seed, workers=True)
     # Data
     dm = TimeSeriesDataModule(cfg)
     dm.setup()
@@ -67,6 +67,7 @@ def train_nn(cfg: DictConfig) -> None:
         task_type=task_type,
         lr=cfg.trainer.lr,
         weight_decay=cfg.trainer.weight_decay,
+        cfg=cfg,
     )
 
     # Trainer
@@ -75,12 +76,24 @@ def train_nn(cfg: DictConfig) -> None:
         accelerator=cfg.trainer.accelerator,
         devices=cfg.trainer.devices,
         log_every_n_steps=cfg.trainer.log_every_n_steps,
-        callbacks=[RichModelSummary(max_depth=2)],
+        callbacks=[RichModelSummary(max_depth=2), RichProgressBar(
+            leave=True,
+        )],
+        gradient_clip_val=cfg.trainer.get("gradient_clip_val", None),
+        deterministic=cfg.trainer.deterministic
     )
 
     # Fit + test
-    trainer.fit(model, datamodule=dm)
-    test_results = trainer.test(model, datamodule=dm)
+    trainer.fit(model, datamodule=dm, ckpt_path=cfg.trainer.get("resume_ckpt_path"))
+    val_results_list = trainer.validate(model, datamodule=dm) if cfg.get("eval_on_val", True) else []
+    test_results_list = trainer.test(model, datamodule=dm)
+
+    combined_results = {}
+    if test_results_list:
+        combined_results.update(test_results_list[0])
+    if val_results_list:
+        combined_results.update(val_results_list[0])
+    test_results = [combined_results] if combined_results else []
 
     # test_results is a list of dicts (one per dataloader); take the first.
     if test_results:
@@ -89,11 +102,20 @@ def train_nn(cfg: DictConfig) -> None:
             for k, v in test_results[0].items()
         }
         metrics_payload = {
+            "seed": int(cfg.seed),
             "dataset_target": str(cfg.dataset._target_),
             "model_target": str(cfg.model._target_),
             "task_type": str(cfg.task_type),
-            "trainer": "lightning",
+            "trainer": "lightning_nn",
+            "num_train_samples": len(dm.train_ds),
             "metrics": flat_metrics,
         }
         with open("metrics.json", "w") as f:
             json.dump(metrics_payload, f, indent=2)
+
+    # Save raw predictions for walk-forward global metric aggregation.
+    if model._test_preds:
+        preds = torch.cat(model._test_preds).tolist()
+        targets = torch.cat(model._test_targets).tolist()
+        with open("predictions.json", "w") as f:
+            json.dump({"preds": preds, "targets": targets}, f)

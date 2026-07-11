@@ -8,8 +8,8 @@ static_size: 0
 # For CYBench yield forecasting this should be 1 (regression target).
 num_classes: 1
 
-embedding_dim: 256
-encoder_depth: 4
+embedding_dim: 128
+encoder_depth: 2
 encoder_num_heads: 8
 mlp_ratio: 4.0
 max_sequence_length: 512
@@ -18,8 +18,24 @@ use_pos_embedding: true
 # Path to a pretrained CropFM checkpoint (optional). When set, train_fm.py
 # will call backbone.load_from_cropfm_checkpoint(pretrained_ckpt_path).
 # europe pretrain
-pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_2/model_checkpoints/last.pt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global/model_checkpoints/last.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/pretrain_run_global_structured_masking/model_checkpoints/last-v1.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_no_decoders/model_checkpoints/last.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/pretrain_run_europe_structured_masking/model_checkpoints/last.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_2/model_checkpoints/last.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global/model_checkpoints/last.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global_depth2_emb128/model_checkpoints/last-v1.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global_depth4_emb256_max100/model_checkpoints/last.ckpt
 
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global_depth2_emb128_randommasking_softcontrastive/model_checkpoints/last.ckpt
+# pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/contrastive_run_clean_global_depth2_emb128_randommasking_softcontrastive_sigma5/model_checkpoints/last.ckpt
+
+# pretrained_ckpt_path: null
+pretrained_ckpt_path: "/home/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global_depth2_emb128_structuredmasking/model_checkpoints/last.ckpt"
+
+finetune_method: "rf" # "full" or "rf" or "xgboost"
+rf_max_samples: 50000
 # global pretrain
 # pretrained_ckpt_path: /gpfs/home2/vnedungadi/CropFM/experiments/pretrain/base_pretrain_run_global/model_checkpoints/last.ckpt
 # pretrained_ckpt_path: null
@@ -41,7 +57,7 @@ pretrained_ckpt_path: /home/vnedungadi/CropFM/experiments/pretrain/base_pretrain
 #     meteo: agera5
 #     soil: soil
 #     fpar: fapar
-#     ndvi: sentinel2 # Treat NDVI as a specialized S2 input
+#     ndvi: sentinel2 # Treat NDVI as a specialized S2 inputx
 
 #   temporal_modalities:
 #     - meteo

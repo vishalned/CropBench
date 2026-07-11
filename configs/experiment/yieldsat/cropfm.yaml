@@ -1,0 +1,81 @@
+# @package _global_
+defaults:
+  - _base/yieldsat
+  - override /model: cropfm
+  - override /trainer: lightning_fm
+  - _self_
+
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 12
+      weather: 4
+      dem: 2
+      soil: 12
+
+    modality_mapping:
+      sentinel2: sentinel2
+      weather: agera5
+      dem: elevation
+      soil: soil
+
+    temporal_modalities:
+      - sentinel2
+      - weather
+
+    # Explicit channel/band mapping for partial variable matching.
+    # Any downstream channel not listed here is ignored (left as 0 in
+    # pretrained feature space, and if nothing matches we skip the modality).
+    downstream_features:
+      sentinel2: ["B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B11", "B12", "B8A"]
+      weather: ["temp_mean", "temp_max", "temp_min", "total_prec"]
+      dem: ["dem", "slope"]
+      soil:
+        - "clay_0-5"
+        - "clay_5-15"
+        - "clay_15-30"
+        - "nitrogen_0-5"
+        - "nitrogen_5-15"
+        - "nitrogen_15-30"
+        - "phh2o_0-5"
+        - "phh2o_5-15"
+        - "phh2o_15-30"
+        - "soc_0-5"
+        - "soc_5-15"
+        - "soc_15-30"
+
+    feature_mapping:
+      sentinel2:
+        B01: "B1"
+        B02: "B2"
+        B03: "B3"
+        B04: "B4"
+        B05: "B5"
+        B06: "B6"
+        B07: "B7"
+        B08: "B8"
+        B09: "B9"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"
+      weather:
+        temp_mean: "Temperature_Air_2m_Mean_24h"
+        temp_max: "Temperature_Air_2m_Max_24h"
+        temp_min: "Temperature_Air_2m_Min_24h"
+        total_prec: "Precipitation_Flux"
+      dem:
+        dem: "elevation"
+        slope: "slope"
+      soil:
+        clay_0-5: "clay_0-5cm"
+        clay_5-15: "clay_5-15cm"
+        clay_15-30: "clay_15-30cm"
+        nitrogen_0-5: "nitrogen_0-5cm"
+        nitrogen_5-15: "nitrogen_5-15cm"
+        nitrogen_15-30: "nitrogen_15-30cm"
+        phh2o_0-5: "phh20_0-5cm"
+        phh2o_5-15: "phh20_5-15cm"
+        phh2o_15-30: "phh20_15-30cm"
+        soc_0-5: "soc_0-5cm"
+        soc_5-15: "soc_5-15cm"
+        soc_15-30: "soc_15-30cm"

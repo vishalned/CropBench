@@ -1,0 +1,31 @@
+# @package _global_
+defaults:
+  - _base/phenology
+  - override /model: cropfm
+  - override /trainer: lightning_fm
+  - _self_
+
+preprocessing:
+  temporal:
+    use_temporal_freq: weekly
+    use_temporal_strategy: mean
+
+model:
+  modalities_config:
+    modality_dims:
+      meteo: 2  # temperature_2m, daylight_duration (see PhenologyTimeSeriesDataset)
+
+    modality_mapping:
+      meteo: agera5
+
+    temporal_modalities:
+      - meteo
+
+    downstream_features:
+      meteo: ["temperature_2m", "daylight_duration"]
+
+    # Map phenology channels into pretrained agERA5 slots (partial 8-dim tokenizer).
+    feature_mapping:
+      meteo:
+        temperature_2m: "Temperature_Air_2m_Mean_24h"
+        # daylight_duration: "Solar_Radiation_Flux"

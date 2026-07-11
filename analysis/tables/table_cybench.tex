@@ -1,0 +1,67 @@
+\begin{table}[ht]
+\centering
+\small
+\caption{CYBench Yield Forecasting Results ($R^2 \pm$ SD / RMSE $\pm$ SD) across 5 seeds. Higher $R^2$ is better ($\uparrow$); lower RMSE is better ($\downarrow$).}
+\label{tab:cybench}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model / Checkpoint} & \textbf{$R^2$ (RF)} & \textbf{$R^2$ (Full)} & \textbf{RMSE (RF)} & \textbf{RMSE (Full)} \\
+\midrule
+\multicolumn{5}{l}{\textbf{DE}} \\
+\multicolumn{5}{l}{\quad\textit{Baselines}} \\
+\quad LSTM & \multicolumn{2}{c}{$0.351 \pm 0.045$} & \multicolumn{2}{c}{$1.809 \pm 0.064$} \\
+\quad RandomForest & \multicolumn{2}{c}{$0.086 \pm 0.014$} & \multicolumn{2}{c}{$2.149 \pm 0.016$} \\
+\quad Transformer & \multicolumn{2}{c}{$\mathbf{0.518 \pm 0.018}$} & \multicolumn{2}{c}{$\mathbf{1.561 \pm 0.028}$} \\
+\quad XGBoost & \multicolumn{2}{c}{$0.135 \pm 0.045$} & \multicolumn{2}{c}{$2.090 \pm 0.054$} \\
+\quad YieldLinearTrend & \multicolumn{2}{c}{$-0.502 \pm 0.000$} & \multicolumn{2}{c}{$2.755 \pm 0.000$} \\
+\multicolumn{5}{l}{\quad\textit{CropFM (Ours)}} \\
+\quad Europe & $0.189 \pm 0.021$ & $\mathbf{0.539 \pm 0.017}$ & $2.025 \pm 0.027$ & $\mathbf{1.527 \pm 0.027}$ \\
+\quad Global Struct & $0.336 \pm 0.032$ & $0.538 \pm 0.021$ & $1.832 \pm 0.044$ & $1.527 \pm 0.034$ \\
+\quad Global & $0.380 \pm 0.021$ & $0.528 \pm 0.018$ & $1.770 \pm 0.030$ & $1.544 \pm 0.029$ \\
+\quad Europe Struct & $\mathbf{0.417 \pm 0.018}$ & $0.523 \pm 0.010$ & $\mathbf{1.716 \pm 0.027}$ & $1.552 \pm 0.016$ \\
+\quad Europe Contrastive & $0.409 \pm 0.021$ & $0.511 \pm 0.023$ & $1.728 \pm 0.031$ & $1.571 \pm 0.036$ \\
+\midrule
+\multicolumn{5}{l}{\textbf{RO}} \\
+\multicolumn{5}{l}{\quad\textit{Baselines}} \\
+\quad LSTM & \multicolumn{2}{c}{$-0.760 \pm 0.296$} & \multicolumn{2}{c}{$2.277 \pm 0.184$} \\
+\quad RandomForest & \multicolumn{2}{c}{$-0.952 \pm 0.016$} & \multicolumn{2}{c}{$2.404 \pm 0.010$} \\
+\quad Transformer & \multicolumn{2}{c}{$\mathbf{-0.494 \pm 0.116}$} & \multicolumn{2}{c}{$\mathbf{2.102 \pm 0.080}$} \\
+\quad XGBoost & \multicolumn{2}{c}{$-1.030 \pm 0.049$} & \multicolumn{2}{c}{$2.451 \pm 0.030$} \\
+\quad YieldLinearTrend & \multicolumn{2}{c}{$-1.797 \pm 0.000$} & \multicolumn{2}{c}{$2.878 \pm 0.000$} \\
+\multicolumn{5}{l}{\quad\textit{CropFM (Ours)}} \\
+\quad Global Struct & $-0.731 \pm 0.031$ & $\mathbf{-0.607 \pm 0.068}$ & $2.264 \pm 0.021$ & $\mathbf{2.181 \pm 0.046}$ \\
+\quad Europe Struct & $\mathbf{-0.631 \pm 0.024}$ & $-0.795 \pm 0.109$ & $\mathbf{2.197 \pm 0.016}$ & $2.305 \pm 0.070$ \\
+\quad Europe Contrastive & $-0.797 \pm 0.124$ & $-0.820 \pm 0.097$ & $2.306 \pm 0.079$ & $2.321 \pm 0.062$ \\
+\quad Europe & $-0.897 \pm 0.093$ & $-0.882 \pm 0.035$ & $2.369 \pm 0.059$ & $2.361 \pm 0.022$ \\
+\quad Global & $-1.099 \pm 0.079$ & $-0.962 \pm 0.091$ & $2.492 \pm 0.047$ & $2.410 \pm 0.055$ \\
+\midrule
+\multicolumn{5}{l}{\textbf{SN}} \\
+\multicolumn{5}{l}{\quad\textit{Baselines}} \\
+\quad LSTM & \multicolumn{2}{c}{$\mathbf{0.196 \pm 0.103}$} & \multicolumn{2}{c}{$\mathbf{0.593 \pm 0.038}$} \\
+\quad RandomForest & \multicolumn{2}{c}{$-0.441 \pm 0.056$} & \multicolumn{2}{c}{$0.795 \pm 0.015$} \\
+\quad Transformer & \multicolumn{2}{c}{$0.077 \pm 0.062$} & \multicolumn{2}{c}{$0.636 \pm 0.022$} \\
+\quad XGBoost & \multicolumn{2}{c}{$-0.654 \pm 0.112$} & \multicolumn{2}{c}{$0.851 \pm 0.029$} \\
+\quad YieldLinearTrend & \multicolumn{2}{c}{$-0.304 \pm 0.000$} & \multicolumn{2}{c}{$0.756 \pm 0.000$} \\
+\multicolumn{5}{l}{\quad\textit{CropFM (Ours)}} \\
+\quad Global Struct & $-0.070 \pm 0.058$ & $\mathbf{0.157 \pm 0.032}$ & $0.685 \pm 0.019$ & $\mathbf{0.608 \pm 0.011}$ \\
+\quad Europe & $-0.805 \pm 1.427$ & $0.137 \pm 0.031$ & $0.845 \pm 0.312$ & $0.615 \pm 0.011$ \\
+\quad Global & $0.039 \pm 0.044$ & $0.130 \pm 0.049$ & $0.649 \pm 0.015$ & $0.617 \pm 0.017$ \\
+\quad Europe Contrastive & $-0.327 \pm 0.084$ & $0.106 \pm 0.038$ & $0.762 \pm 0.024$ & $0.626 \pm 0.013$ \\
+\quad Europe Struct & $\mathbf{0.126 \pm 0.041}$ & $0.077 \pm 0.026$ & $\mathbf{0.619 \pm 0.015}$ & $0.636 \pm 0.009$ \\
+\midrule
+\multicolumn{5}{l}{\textbf{US}} \\
+\multicolumn{5}{l}{\quad\textit{Baselines}} \\
+\quad LSTM & \multicolumn{2}{c}{$0.254 \pm 0.041$} & \multicolumn{2}{c}{$2.038 \pm 0.056$} \\
+\quad RandomForest & \multicolumn{2}{c}{$0.224 \pm 0.003$} & \multicolumn{2}{c}{$2.081 \pm 0.003$} \\
+\quad Transformer & \multicolumn{2}{c}{$\mathbf{0.411 \pm 0.027}$} & \multicolumn{2}{c}{$\mathbf{1.812 \pm 0.042}$} \\
+\quad XGBoost & \multicolumn{2}{c}{$0.272 \pm 0.009$} & \multicolumn{2}{c}{$2.015 \pm 0.013$} \\
+\quad YieldLinearTrend & \multicolumn{2}{c}{$-0.063 \pm 0.000$} & \multicolumn{2}{c}{$2.434 \pm 0.000$} \\
+\multicolumn{5}{l}{\quad\textit{CropFM (Ours)}} \\
+\quad Europe Struct & $0.233 \pm 0.033$ & $\mathbf{0.380 \pm 0.032}$ & $2.068 \pm 0.044$ & $\mathbf{1.859 \pm 0.048}$ \\
+\quad Europe & $\mathbf{0.252 \pm 0.010}$ & $0.377 \pm 0.032$ & $\mathbf{2.043 \pm 0.014}$ & $1.864 \pm 0.048$ \\
+\quad Global Struct & $0.161 \pm 0.066$ & $0.371 \pm 0.064$ & $2.162 \pm 0.084$ & $1.870 \pm 0.095$ \\
+\quad Global & $0.177 \pm 0.097$ & $0.341 \pm 0.042$ & $2.139 \pm 0.122$ & $1.916 \pm 0.060$ \\
+\quad Europe Contrastive & $0.198 \pm 0.049$ & $0.276 \pm 0.029$ & $2.114 \pm 0.065$ & $2.009 \pm 0.040$ \\
+\bottomrule
+\end{tabular}
+\end{table}

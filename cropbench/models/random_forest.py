@@ -29,30 +29,36 @@ class RandomForestBaseline:
         n_estimators: int = 100,
         max_depth: Optional[int] = None,
         random_state: Optional[int] = None,
+        max_samples: Optional[Union[int, float]] = 50000,
+        n_jobs: int = -1,
         **kwargs,
     ):
         self.num_classes = num_classes
         self._is_regression = num_classes == 1
+        
+        rf_kwargs = {
+            "n_estimators": n_estimators,
+            "max_depth": max_depth,
+            "random_state": random_state,
+            "n_jobs": n_jobs,
+            **kwargs,
+        }
+        if max_samples is not None:
+            rf_kwargs["max_samples"] = max_samples
+            rf_kwargs["bootstrap"] = True
+
         self._clf = (
-            RandomForestRegressor(
-                n_estimators=n_estimators,
-                max_depth=max_depth,
-                random_state=random_state,
-                **kwargs,
-            )
+            RandomForestRegressor(**rf_kwargs)
             if self._is_regression
-            else RandomForestClassifier(
-                n_estimators=n_estimators,
-                max_depth=max_depth,
-                random_state=random_state,
-                **kwargs,
-            )
+            else RandomForestClassifier(**rf_kwargs)
         )
         logger.debug(
-            "Initialized RandomForestBaseline(num_classes={}, n_estimators={}, max_depth={})",
+            "Initialized RandomForestBaseline(num_classes={}, n_estimators={}, max_depth={}, max_samples={}, n_jobs={})",
             num_classes,
             n_estimators,
             max_depth,
+            max_samples,
+            n_jobs,
         )
 
     def fit(
@@ -74,6 +80,11 @@ class RandomForestBaseline:
             X.shape,
             y.shape,
         )
+        # Ensure max_samples doesn't exceed dataset size
+        if hasattr(self._clf, "max_samples") and self._clf.max_samples is not None:
+            if isinstance(self._clf.max_samples, int) and self._clf.max_samples > X.shape[0]:
+                self._clf.set_params(max_samples=X.shape[0])
+
         self._clf.fit(X, y)
         return self
 

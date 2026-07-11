@@ -1,0 +1,13 @@
+_target_: cropbench.datasets.YieldSATDataset
+root: /projects/prjs1788/CropBench/data/yieldsat/Preprocessed
+country: Argentina
+crop: corn
+
+# Modality roles (used by deep learning models, not naive models)
+modality_roles:
+  temporal:
+    - sentinel2
+    - weather
+  static:
+    - dem
+    - soil

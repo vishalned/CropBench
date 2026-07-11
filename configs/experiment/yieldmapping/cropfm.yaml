@@ -1,0 +1,54 @@
+# @package _global_
+defaults:
+  - _base/yieldmapping
+  - override /model: cropfm
+  - override /trainer: lightning_fm
+  - _self_
+
+
+# preprocessing:
+#   spatial:
+#     use_spatial_flatten: false
+  # temporal:
+  #   use_temporal_freq: weekly # weekly
+  #   use_temporal_strategy: mean
+  # normalize:
+  #   use_normalize: true
+  #   scale_factor: null
+  #   force_recompute: true # set to true to recompute the stats
+
+
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 10
+      meteo: 2
+
+    modality_mapping:
+      sentinel2: sentinel2
+      meteo: agera5
+
+    temporal_modalities:
+      - sentinel2
+      - meteo
+
+    downstream_features:
+      sentinel2: ["B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B11", "B12"]
+      meteo: ["cum_rain", "avg_temp"]
+
+    feature_mapping:
+      sentinel2:
+        B02: "B2"
+        B03: "B3"
+        B04: "B4"
+        B05: "B5"
+        B06: "B6"
+        B07: "B7"
+        B08: "B8"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"
+      meteo:
+        cum_rain: "Precipitation_Flux"
+        avg_temp: "Temperature_Air_2m_Mean_24h"
+        

@@ -1,0 +1,4 @@
+type: walk_forward
+wrapped_trainer_type: lightning_nn
+start_year: 2017
+end_year: 2021

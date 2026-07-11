@@ -15,7 +15,7 @@ class TemporalAggregationDataset(Dataset):
         self,
         dataset: Dataset,
         freq: str = "weekly",
-        dates_key: str = "dates",
+        dates_key: str = "date",
     ):
         self._dataset = dataset
         self.freq = freq

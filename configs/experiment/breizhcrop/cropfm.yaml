@@ -1,0 +1,41 @@
+# @package _global_
+defaults:
+  - _base/breizhcrop
+  - override /model: cropfm
+  - override /trainer: lightning_fm
+  - _self_
+
+# preprocessing:
+#   temporal:
+#     use_temporal_freq: weekly
+#     use_temporal_strategy: mean
+
+trainer:
+  warmup_epochs: 0
+
+model:
+  modalities_config:
+    modality_dims:
+      sentinel2: 10  # BreizhCropDataset: B2..B8, B8A, B11, B12
+
+    modality_mapping:
+      sentinel2: sentinel2
+
+    temporal_modalities:
+      - sentinel2
+
+    downstream_features:
+      sentinel2: ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"]
+
+    feature_mapping:
+      sentinel2:
+        B2: "B2"
+        B3: "B3"
+        B4: "B4"
+        B5: "B5"
+        B6: "B6"
+        B7: "B7"
+        B8: "B8"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"

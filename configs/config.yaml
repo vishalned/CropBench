@@ -2,12 +2,12 @@ defaults:
   - dataset: yieldmapping
   - model: rf
   - trainer: naive
+  - metrics: regression
   - override hydra/job_logging: custom
   - _self_
 
 
 seed: 42
-task: regression
 preprocessing:
   spatial:
     use_spatial_flatten: false
@@ -21,7 +21,31 @@ preprocessing:
     force_recompute: false # set to true to recompute the stats
 
 num_workers: 4
-batch_size: 32
-log_level: INFO
+batch_size: 128 # 32
+log_level: DEBUG
 task_type: regression
 model_type: matrix # matrix or sequence, sequence is for GDD or Linear Trend
+cache_features: false # this is only used for cropfm models, when we cache features and then use it for random forest models.
+
+
+# Optional split-wise subsampling for Lightning datamodules (NN/FM trainers).
+# Set to integer counts to cap each split, or keep null to use full data.
+subsample:
+  train: null
+  val: null
+  test: null
+
+hydra:
+  run:
+    dir: outputs/${hydra.job.override_dirname}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: multirun/${hydra.job.override_dirname}
+    subdir: ${hydra.job.num}_${now:%H-%M-%S}
+  job:
+    config:
+      override_dirname:
+        exclude_keys:
+          - log_level
+          - num_workers
+          - trainer.accelerator
+          - trainer.devices

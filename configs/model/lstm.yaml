@@ -1,6 +1,6 @@
 _target_: cropbench.models.LSTMBaseline
-hidden_size: 256
+hidden_size: 128
 num_layers: 2
 bidirectional: false
 pool: last
-dropout: 0.5
+dropout: 0.2

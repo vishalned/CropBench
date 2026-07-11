@@ -21,7 +21,7 @@ Usage:
 """
 
 import math
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Union
 from loguru import logger
 
 import numpy as np
@@ -65,6 +65,84 @@ CROPFM_PRETRAINED_MODALITIES = {
         "lon_sin", "lon_cos", "lat_sin", "lat_cos"
     ],
 }
+
+
+def lat_lon_degrees_to_encoded_coordinates_tensor(
+    lat_deg: torch.Tensor, lon_deg: torch.Tensor
+) -> torch.Tensor:
+    """
+    Latitude/longitude in degrees -> (lon_sin, lon_cos, lat_sin, lat_cos), matching
+    ``CROPFM_PRETRAINED_MODALITIES['encoded_coordinates']`` channel order.
+    """
+    lat_rad = lat_deg * (math.pi / 180.0)
+    lon_rad = lon_deg * (math.pi / 180.0)
+    return torch.stack(
+        [
+            torch.sin(lon_rad),
+            torch.cos(lon_rad),
+            torch.sin(lat_rad),
+            torch.cos(lat_rad),
+        ],
+        dim=-1,
+    )
+
+
+def gather_lat_lon_from_extras(
+    extras: Any,
+    lat_key: str,
+    lon_key: str,
+    batch_size: int,
+    device: torch.device,
+) -> Optional[tuple[torch.Tensor, torch.Tensor]]:
+    """
+    Collect batched latitude/longitude (degrees) from extras.
+
+    Supports ``extras`` as a dict of batched tensors (typical after default
+    ``torch.utils.data.default_collate``) or a ``list[dict]`` of per-sample
+    metadata (e.g. uncollated extras).
+    """
+    if extras is None:
+        return None
+
+    if isinstance(extras, list):
+        if len(extras) != batch_size:
+            logger.debug(
+                "extras list length {} != batch size {}; skipping lat/lon from extras",
+                len(extras),
+                batch_size,
+            )
+            return None
+        try:
+            lats = [float(e[lat_key]) for e in extras]
+            lons = [float(e[lon_key]) for e in extras]
+        except (KeyError, TypeError, ValueError):
+            return None
+        lat_t = torch.tensor(lats, device=device, dtype=torch.float32)
+        lon_t = torch.tensor(lons, device=device, dtype=torch.float32)
+        return lat_t, lon_t
+
+    if isinstance(extras, dict):
+        if lat_key not in extras or lon_key not in extras:
+            return None
+        lat = extras[lat_key]
+        lon = extras[lon_key]
+        if isinstance(lat, torch.Tensor) and isinstance(lon, torch.Tensor):
+            lat_t = lat.to(device=device, dtype=torch.float32).reshape(-1)
+            lon_t = lon.to(device=device, dtype=torch.float32).reshape(-1)
+        else:
+            lat_t = torch.as_tensor(lat, dtype=torch.float32, device=device).reshape(-1)
+            lon_t = torch.as_tensor(lon, dtype=torch.float32, device=device).reshape(-1)
+        if lat_t.shape[0] != batch_size:
+            logger.debug(
+                "extras lat/lon length {} != batch size {}; skipping lat/lon from extras",
+                lat_t.shape[0],
+                batch_size,
+            )
+            return None
+        return lat_t, lon_t
+
+    return None
+
 
 def get_sinusoid_encoding_table(
     positions: int | List[int],
@@ -307,10 +385,16 @@ class Encoder(nn.Module):
         max_sequence_length: int = 1000,
         use_pos_embedding: bool = True,
         num_modalities: int = 8,
+        use_cls_token: bool = False,
     ):
         super().__init__()
         self.embedding_dim = embedding_dim
         self.use_pos_embedding = use_pos_embedding
+        self.use_cls_token = use_cls_token
+
+        if use_cls_token:
+            self.cls_token = nn.Parameter(torch.zeros(1, 1, embedding_dim))
+            nn.init.trunc_normal_(self.cls_token, std=0.02)
 
         self.blocks = nn.ModuleList(
             [
@@ -356,6 +440,21 @@ class Encoder(nn.Module):
     ) -> torch.Tensor:
         B, N, D = x.shape
 
+        if self.use_cls_token:
+            cls_tokens = self.cls_token.expand(B, -1, -1)
+            x = torch.cat((cls_tokens, x), dim=1)
+            if week_indices is not None:
+                cls_week = torch.zeros(B, 1, dtype=week_indices.dtype, device=week_indices.device)
+                week_indices = torch.cat((cls_week, week_indices), dim=1)
+            if is_temporal is not None:
+                cls_temporal = torch.zeros(B, 1, dtype=is_temporal.dtype, device=is_temporal.device)
+                is_temporal = torch.cat((cls_temporal, is_temporal), dim=1)
+            if modality_indices is not None:
+                cls_mod = torch.zeros(B, 1, dtype=modality_indices.dtype, device=modality_indices.device)
+                modality_indices = torch.cat((cls_mod, modality_indices), dim=1)
+            
+            N = x.shape[1]
+
         if self.use_pos_embedding:
             seq_len = N
             if seq_len <= self.pos_embed.shape[1]:
@@ -394,10 +493,18 @@ class CropFMBackbonePooled(nn.Module):
         mlp_ratio: float = 4.0,
         max_sequence_length: int = 512,
         use_pos_embedding: bool = True,
-        
+        finetune_method: str = "full", # or -> linear_probing, lora, rf, xgboost, full
+        rf_n_estimators: int = 500,
+        rf_max_samples: Optional[Union[int, float]] = 50000,
+        rf_n_jobs: int = -1,
         **kwargs: Any,
     ):
         super().__init__()
+        self.num_classes = num_classes
+        self.finetune_method = finetune_method
+        self.rf_n_estimators = rf_n_estimators
+        self.rf_max_samples = rf_max_samples
+        self.rf_n_jobs = rf_n_jobs
 
         # 1. Parse Modality Config
         self.modalities_config = modalities_config
@@ -427,6 +534,17 @@ class CropFMBackbonePooled(nn.Module):
         self.skip_modality_if_no_feature_matches: bool = bool(
             self.modalities_config.get("skip_modality_if_no_feature_matches", True)
         )
+
+        # Optional: build ``encoded_coordinates`` from extras (e.g. latitude/longitude
+        # fields on datasets that expose them in ``extras`` but not as ``x_dict``).
+        self.extras_latlon_mapping: Optional[Dict[str, str]] = None
+        _elm = self.modalities_config.get("extras_latlon_mapping")
+        if _elm:
+            self.extras_latlon_mapping = {
+                "modality_name": str(_elm["modality_name"]),
+                "latitude_key": str(_elm.get("latitude_key", "latitude")),
+                "longitude_key": str(_elm.get("longitude_key", "longitude")),
+            }
 
         # 2. Setup Tokenizer & Adapters
         # We define the tokenizers using PRETRAINED dimensions
@@ -460,9 +578,55 @@ class CropFMBackbonePooled(nn.Module):
             max_sequence_length=max_sequence_length,
             use_pos_embedding=use_pos_embedding,
             num_modalities=len(pretrained_dims),
+            use_cls_token=False,
         )
         self.head = nn.Linear(embedding_dim, num_classes)
         self._initialize_weights()
+
+        if self.finetune_method == "lora":
+            from peft import LoraConfig, get_peft_model
+            lora_config = LoraConfig(
+                r=8,
+                lora_alpha=16,
+                target_modules=["qkv", "proj", "fc1", "fc2"],
+                lora_dropout=0.1,
+                bias="none",
+            )
+            self.encoder = get_peft_model(self.encoder, lora_config)
+            self.freeze_all()
+            for name, param in self.encoder.named_parameters():
+                if "lora" in name:
+                    param.requires_grad = True
+            self.unfreeze_head()
+            
+        elif self.finetune_method == "linear_probing":
+            self.freeze_all()
+            self.unfreeze_head()
+            
+        elif self.finetune_method in ["rf", "xgboost"]:
+            self.freeze_all()
+            if self.finetune_method == "rf":
+                rf_kwargs = {
+                    "n_estimators": self.rf_n_estimators,
+                    "max_features": 0.3,
+                    "n_jobs": self.rf_n_jobs,
+                }
+                if self.rf_max_samples is not None:
+                    rf_kwargs["max_samples"] = self.rf_max_samples
+                    rf_kwargs["bootstrap"] = True
+
+                if num_classes > 1:
+                    from sklearn.ensemble import RandomForestClassifier
+                    self._sklearn_head = RandomForestClassifier(**rf_kwargs)
+                else:
+                    from sklearn.ensemble import RandomForestRegressor
+                    self._sklearn_head = RandomForestRegressor(**rf_kwargs)
+            else:
+                import xgboost as xgb
+                if num_classes > 1:
+                    self._sklearn_head = xgb.XGBClassifier()
+                else:
+                    self._sklearn_head = xgb.XGBRegressor()
 
     def _initialize_weights(self):
         # Standard xavier init for new layers (adapters/head)
@@ -841,6 +1005,34 @@ class CropFMBackbonePooled(nn.Module):
 
         return aligned, matched_any
 
+    def _inject_encoded_coordinates_from_extras(
+        self,
+        x_dict: Dict[str, torch.Tensor],
+        extras: Any,
+    ) -> Dict[str, torch.Tensor]:
+        if self.extras_latlon_mapping is None:
+            return x_dict
+        cfg = self.extras_latlon_mapping
+        mod_name = cfg["modality_name"]
+        lat_key = cfg["latitude_key"]
+        lon_key = cfg["longitude_key"]
+
+        if not x_dict:
+            return x_dict
+        first = next(iter(x_dict.values()))
+        B = first.shape[0]
+        device = first.device
+
+        gathered = gather_lat_lon_from_extras(extras, lat_key, lon_key, B, device)
+        if gathered is None:
+            return x_dict
+        lats, lons = gathered
+        enc = lat_lon_degrees_to_encoded_coordinates_tensor(lats, lons)
+        enc = enc.to(dtype=first.dtype)
+        out = dict(x_dict)
+        out[mod_name] = enc
+        return out
+
     def _build_sequence_metadata(self, data_dict, extras):
         B = next(iter(data_dict.values())).shape[0]
         N_total = sum([t.shape[1] for t in data_dict.values()])
@@ -861,6 +1053,10 @@ class CropFMBackbonePooled(nn.Module):
             if mod_name in self.temporal_modalities:
                 is_temporal[:, start:end] = True
                 date_info = extras.get("date")
+                # Support both a flat shared tensor (e.g. CropHarvest) and a
+                # per-modality dict (e.g. CYBench: {"meteo": tensor, "fpar": tensor})
+                if isinstance(date_info, dict):
+                    date_info = date_info.get(mod_name)
                 if date_info is not None:
                     dates = (
                         date_info
@@ -892,11 +1088,24 @@ class CropFMBackbonePooled(nn.Module):
         return x_dict
 
     def encode(
-        self, x_dict: Dict[str, torch.Tensor], extras: Dict[str, Any]
+        self, x_dict: Dict[str, torch.Tensor], extras: Any
     ) -> torch.Tensor:
         tokens_list: List[torch.Tensor] = []
         x_dict_used: Dict[str, torch.Tensor] = {}
 
+        # --- added the following lines mainly for yieldsat. It has static modalities that have been repeated
+        # --- across timesteps. hence we just choose one timestep
+        x_dict = dict(x_dict)
+        for mod_name in list(x_dict.keys()):
+            data = x_dict[mod_name]
+            if (
+                mod_name not in self.temporal_modalities
+                and data.dim() == 3
+                and data.shape[2] > 1
+            ):
+                x_dict[mod_name] = data[:, :, 0:1]
+
+        x_dict = self._inject_encoded_coordinates_from_extras(x_dict, extras)
         x_dict = self._permute_data(
             x_dict
         )  # permute data to (B, T, F) or (B, 1, F) - for temporal and static modalities respectively
@@ -935,7 +1144,126 @@ class CropFMBackbonePooled(nn.Module):
         encoded = self.encoder(
             tokens, week_indices=week_idx, is_temporal=is_temp, modality_indices=mod_idx
         )
+
+        ### testing purposes
+        # return encoded[:, 0, :]
         return encoded.mean(dim=1)
 
     def forward(self, x_dict, extras):
         return self.head(self.encode(x_dict, extras))
+
+    def fit_features(self, dm, device="cuda", cache_path=None):
+        """Fit sklearn models using features extracted from a LightningDataModule.
+
+        Args:
+            dm: LightningDataModule with train_dataloader().
+            device: Device to run the encoder on.
+            cache_path: Optional path to a .npz file. If it exists, features are
+                loaded from disk (encoder is skipped). If it does not exist, features
+                are computed and saved there for future runs.
+        """
+        import numpy as np
+        from pathlib import Path
+
+        if self.finetune_method not in ["rf", "xgboost"]:
+            raise ValueError(f"fit_features() is only meant for rf/xgboost, not {self.finetune_method}")
+
+        # --- Cache hit ---
+        if cache_path is not None and Path(cache_path).exists():
+            logger.info(f"Loading train features from cache: {cache_path}")
+            data = np.load(cache_path)
+            X, Y = data["X"], data["Y"]
+            self._sklearn_head.fit(X, Y)
+            return
+
+        # --- Compute features ---
+        self.eval()
+        self.to(device)
+        train_loader = dm.train_dataloader()
+        features, labels = [], []
+        with torch.no_grad():
+            from tqdm import tqdm
+            for batch in tqdm(train_loader):
+                x_dict, y, extras = batch
+                x_dict_dev = {k: v.to(device) for k, v in x_dict.items()}
+                feat = self.encode(x_dict_dev, extras).cpu().numpy()
+                features.append(feat)
+                labels.append(y.cpu().numpy())
+        X = np.concatenate(features, axis=0)
+        Y = np.concatenate(labels, axis=0)
+        if Y.ndim > 1 and Y.shape[-1] == 1:
+            Y = Y.squeeze(-1)
+
+        # --- Save to cache ---
+        if cache_path is not None:
+            Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
+            np.savez(cache_path, X=X, Y=Y)
+            logger.info(f"Saved train features to cache: {cache_path}")
+
+        # Ensure max_samples doesn't exceed dataset size for RF
+        if self.finetune_method == "rf" and self.rf_max_samples is not None:
+            if isinstance(self.rf_max_samples, int) and self.rf_max_samples > len(X):
+                self._sklearn_head.set_params(max_samples=len(X))
+
+        self._sklearn_head.fit(X, Y)
+
+    def predict_features(self, dataloader, device="cuda", cache_path=None):
+        """Predict using sklearn models on features extracted from a dataloader.
+
+        Args:
+            dataloader: DataLoader to extract features from.
+            device: Device to run the encoder on.
+            cache_path: Optional path to a .npz file. If it exists, features are
+                loaded from disk (encoder is skipped). If it does not exist, features
+                are computed and saved there for future runs.
+        """
+        import numpy as np
+        from pathlib import Path
+
+        if self.finetune_method not in ["rf", "xgboost"]:
+            raise ValueError(f"predict_features() is only meant for rf/xgboost, not {self.finetune_method}")
+
+        # --- Cache hit ---
+        if cache_path is not None and Path(cache_path).exists():
+            logger.info(f"Loading test features from cache: {cache_path}")
+            data = np.load(cache_path)
+            X, Y = data["X"], data["Y"]
+        else:
+            # --- Compute features ---
+            self.eval()
+            self.to(device)
+            features, labels = [], []
+            with torch.no_grad():
+                for batch in dataloader:
+                    x_dict, y, extras = batch
+                    x_dict_dev = {k: v.to(device) for k, v in x_dict.items()}
+                    feat = self.encode(x_dict_dev, extras).cpu().numpy()
+                    features.append(feat)
+                    labels.append(y.cpu().numpy())
+            X = np.concatenate(features, axis=0)
+            Y = np.concatenate(labels, axis=0)
+
+            # --- Save to cache ---
+            if cache_path is not None:
+                Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
+                np.savez(cache_path, X=X, Y=Y)
+                logger.info(f"Saved test features to cache: {cache_path}")
+
+        preds = self._sklearn_head.predict(X)
+        if hasattr(self._sklearn_head, "predict_proba"):
+            probs_raw = self._sklearn_head.predict_proba(X)
+            # sklearn's classes_ might be a subset of range(num_classes)
+            classes = self._sklearn_head.classes_
+            
+            if probs_raw.shape[1] < self.num_classes:
+                # Pad with zeros for missing classes
+                full_probs = np.zeros((probs_raw.shape[0], self.num_classes), dtype=probs_raw.dtype)
+                for i, cls_idx in enumerate(classes):
+                    if cls_idx < self.num_classes:
+                        full_probs[:, cls_idx] = probs_raw[:, i]
+                probs = full_probs
+            else:
+                probs = probs_raw
+                
+            return torch.tensor(preds), torch.tensor(Y), torch.tensor(probs)
+        return torch.tensor(preds), torch.tensor(Y), None

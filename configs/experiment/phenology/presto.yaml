@@ -13,3 +13,21 @@ preprocessing:
   temporal:
     use_temporal_freq: monthly
     use_temporal_strategy: mean
+
+model:
+  modalities_config:
+    modality_dims:
+      meteo: 2
+
+    modality_mapping:
+      meteo: ERA5
+
+    temporal_modalities:
+      - meteo
+
+    downstream_features:
+      meteo: ["temperature_2m", "daylight_duration"]
+
+    feature_mapping:
+      meteo:
+        temperature_2m: "temperature_2m"

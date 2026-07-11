@@ -1,0 +1,11 @@
+# @package _global_
+defaults:
+  - _base/phenology
+  - override /model: phenology_mean
+  - _self_
+
+preprocessing:
+  normalize:
+    use_normalize: false
+
+model_type: sequence

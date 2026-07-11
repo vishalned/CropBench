@@ -14,3 +14,6 @@ max_sequence_length: 24
 num_classes: 1 # this is set in the code
 
 pretrained_ckpt_path: /gpfs/work4/0/prjs1788/CropBench/ckpts/presto/default_model.pt
+
+finetune_method: "full"
+modalities_config: null

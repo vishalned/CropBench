@@ -1,6 +1,6 @@
 _target_: cropbench.models.TransformerBaseline
-d_model: 64
-nhead: 4
+d_model: 128 #64
+nhead: 8 #4
 num_encoder_layers: 2
 dim_feedforward: 128
 dropout: 0.1

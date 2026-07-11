@@ -2,3 +2,10 @@ _target_: cropbench.datasets.BreizhCropDataset
 level: L2A
 root_dir: /gpfs/work4/0/prjs1788/CropBench/data/breizhcrops_dataset/
 preload_ram: false
+
+# Modality roles (used by deep learning models, not naive models)
+modality_roles:
+  temporal:
+    - sentinel2
+  static: []
+

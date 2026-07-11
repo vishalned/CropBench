@@ -7,6 +7,7 @@ from .xgboost import XGBoostBaseline
 from .lstm import LSTMBaseline
 from .transformer import TransformerBaseline
 from .phenology_gdd import PhenologyGDDBaseline
+from .phenology_mean import PhenologyMeanBaseline
 from .yield_trend import YieldLinearTrendBaseline
 from .cropfm import CropFMBackbonePooled
 from .presto import PrestoFineTuningModel
@@ -17,6 +18,7 @@ __all__ = [
     "LSTMBaseline",
     "TransformerBaseline",
     "PhenologyGDDBaseline",
+    "PhenologyMeanBaseline",
     "YieldLinearTrendBaseline",
     "CropFMBackbonePooled",
     "PrestoFineTuningModel",

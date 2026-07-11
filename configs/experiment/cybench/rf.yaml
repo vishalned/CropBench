@@ -2,3 +2,7 @@
 defaults:
   - _base/cybench
   - _self_
+
+dataset:
+  preprocess:
+    use_expert_features: true

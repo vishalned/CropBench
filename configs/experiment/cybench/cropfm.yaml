@@ -23,7 +23,7 @@ model:
     # Any downstream channel not listed here is ignored (left as 0 in
     # pretrained feature space, and if nothing matches we skip the modality).
     downstream_features:
-      meteo: ["tmin", "tmax", "tavg", "prec", "cwb", "rad"]
+      meteo: ["tmin", "tmax", "tavg", "prec", "rad"]
       fpar: ["fpar"]
 
     feature_mapping:
@@ -35,3 +35,33 @@ model:
         rad: "Solar_Radiation_Flux"
       fpar:
         fpar: "FAPAR"
+
+    # --- Optional lat/lon (disabled: small gain in experiments) ---
+    # To enable: uncomment ``geo`` in modality_dims / modality_mapping, add
+    # ``extras_latlon_mapping`` below, and ensure CYBench extras expose
+    # ``latitude`` / ``longitude``. Keep ``geo`` out of ``temporal_modalities``.
+    # modality_dims:
+    #   geo: 4
+    # modality_mapping:
+    #   geo: encoded_coordinates
+    # extras_latlon_mapping:
+    #   modality_name: geo
+    #   latitude_key: latitude
+    #   longitude_key: longitude
+
+trainer:
+  max_epochs: 20
+  optimizer_type: adam
+  lr: 0.0001
+  weight_decay: 1e-4
+  use_scheduler: false
+  scheduler:
+    warmup_epochs: 10
+    min_lr: 1e-6
+    total_epochs: 75
+  
+  warmup_epochs: 0
+  stage1:
+    lr: 1e-3
+  stage2:
+    lr: 1e-4

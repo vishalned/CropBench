@@ -1,13 +1,28 @@
 _target_: cropbench.datasets.CYBenchYieldDataset
 dataset_name: maize_DE
 root_dir: /gpfs/work4/0/prjs1788/CropBench/data/cybench
-preprocess:
+preprocess: # built in preprocessing for cybench.
   enabled: true
   aggregate_time_series_to: dekad
+  use_expert_features: false # this is mainly for naive models like RF. if this is set to true, aggregate_time_series is not used. 
 
 # give a list of years for each split if you want specific years for each split
 # if null, use the default split (60/20/20)
 train_years: null
 val_years: null
 test_years: null
+
+# Modality roles (used by deep learning models, not naive models)
+modality_roles:
+  temporal:
+    - meteo
+    - fpar
+    - ndvi
+    - soil_moisture
+  static:
+    - soil
+
+
+
+  
 

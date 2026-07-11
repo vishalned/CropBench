@@ -1,0 +1,17 @@
+# @package _global_
+defaults:
+  - _base/yieldsat
+  - override /model: transformer
+  - override /trainer: lightning_nn
+  - _self_
+
+trainer:
+  max_epochs: 20
+  optimizer_type: adam
+  lr: 0.001
+  weight_decay: 1.95e-5
+  use_scheduler: false
+  scheduler:
+    warmup_epochs: 10
+    min_lr: 1e-6
+    total_epochs: 75
