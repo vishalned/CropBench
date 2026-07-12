@@ -65,11 +65,12 @@ def train_fm(cfg: DictConfig) -> None:
     # # Model backbone (e.g. CropFMBackbonePooled) from config
     backbone = instantiate(cfg.model, num_classes=dm.num_classes)
 
-    if cfg.model.pretrained_ckpt_path:
-        backbone.load_from_checkpoint(cfg.model.pretrained_ckpt_path)
+    pretrained_ckpt_path = cfg.model.get("pretrained_ckpt_path", None)
+    if pretrained_ckpt_path:
+        backbone.load_from_checkpoint(pretrained_ckpt_path)
 
     backbone.debug_backbone(
-        cfg.model.pretrained_ckpt_path
+        pretrained_ckpt_path
     )  # debug the backbone ckpt loading. print shows up if logger is set to debug.
 
     # Lightning module wrapper
@@ -230,7 +231,7 @@ def train_fm(cfg: DictConfig) -> None:
             "seed": int(cfg.seed),
             "dataset_target": str(cfg.dataset._target_),
             "model_target": str(cfg.model._target_),
-            "pretrained_ckpt_path": str(cfg.model.pretrained_ckpt_path),
+            "pretrained_ckpt_path": str(cfg.model.get("pretrained_ckpt_path", None)),
             "task_type": str(cfg.task_type),
             "trainer": "lightning_fm",
             "num_train_samples": len(dm.train_ds),

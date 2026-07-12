@@ -266,7 +266,7 @@ def aggregate_time_series_data(
         df_ts: Time series data at daily resolution.
         aggregate_time_series_to: "week" or "dekad".
     """
-    if aggregate_time_series_to not in ["week", "dekad"]:
+    if aggregate_time_series_to not in ["week", "dekad", "month"]:
         raise Exception(
             f"Unsupported time series aggregation resolution {aggregate_time_series_to}"
         )
@@ -276,7 +276,10 @@ def aggregate_time_series_data(
         assert "date" in df_ts.index.names
         df_ts = df_ts.reset_index()
 
-    if aggregate_time_series_to == "week":
+    if aggregate_time_series_to == "month":
+        df_ts["month"] = df_ts["date"].dt.month
+        group_key = "month"
+    elif aggregate_time_series_to == "week":
         df_ts["week"] = df_ts["date"].dt.isocalendar().week
         group_key = "week"
     else:
@@ -874,12 +877,12 @@ class CYBenchYieldDataset(BaseCropDataset):
             # Set the preprocessed aggregation label
             self._aggregate_time_series_to = "expert_30d"
         else:
-            # Optional aggregation to weekly / dekadal resolution
+            # Optional aggregation to weekly / dekadal / monthly resolution
             if aggregate_time_series_to is not None:
-                if aggregate_time_series_to not in ["week", "dekad"]:
+                if aggregate_time_series_to not in ["week", "dekad", "month"]:
                     raise ValueError(
                         f"Unsupported aggregation resolution: {aggregate_time_series_to}. "
-                        "Only 'week' and 'dekad' are supported."
+                        "Only 'week', 'dekad', and 'month' are supported."
                     )
                 # Ensure "date" is a column for aggregation
                 df_ts = df_ts.reset_index()
@@ -1030,6 +1033,10 @@ class CYBenchYieldDataset(BaseCropDataset):
                     elif self._aggregate_time_series_to == "dekad":
                         num_time_steps = int(
                             np.ceil(self._max_season_window_length / 10.0)
+                        )
+                    elif self._aggregate_time_series_to == "month":
+                        num_time_steps = int(
+                            np.ceil(self._max_season_window_length / 30.0)
                         )
                     elif self._aggregate_time_series_to == "expert_30d":
                         num_time_steps = int(

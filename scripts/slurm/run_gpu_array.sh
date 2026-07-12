@@ -2,7 +2,7 @@
 #SBATCH --job-name=bench_gpu
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/bench_gpu_%A_%a.out
 #SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/bench_gpu_%A_%a.err
-#SBATCH --mem=64G
+#SBATCH --mem=128G
 #SBATCH --partition=gpu_a100
 #SBATCH --gres=gpu:1
 #SBATCH --time=1-00:00:00

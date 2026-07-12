@@ -1,0 +1,63 @@
+# @package _global_
+defaults:
+  - _base/yieldsat
+  - override /model: galileo
+  - override /trainer: lightning_fm
+  - _self_
+
+preprocessing:
+  feature_selection:
+    use_feature_selection: true
+    features_to_keep:
+      sentinel2:
+        - B02
+        - B03
+        - B04
+        - B05
+        - B06
+        - B07
+        - B08
+        - B8A
+        - B11
+        - B12
+      weather:
+        - temp_mean
+        - total_prec
+      dem:
+        - dem
+        - slope
+      coords: []
+      soil: []
+
+model:
+  model_folder: "/home/vnedungadi/CropBench/external_code/galileo/data/models/nano"
+  finetune_method: "rf"
+  patch_size: 1
+
+  modalities_config:
+    temporal_modalities:
+      - sentinel2
+      - weather
+    downstream_features:
+      sentinel2: ["B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B11", "B12"]
+      weather: ["temp_mean", "total_prec"]
+      dem: ["dem", "slope"]
+    feature_mapping:
+      sentinel2:
+        B02: "B2"
+        B03: "B3"
+        B04: "B4"
+        B05: "B5"
+        B06: "B6"
+        B07: "B7"
+        B08: "B8"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"
+      weather:
+        temp_mean: "temperature_2m"
+        total_prec: "total_precipitation_sum"
+      dem:
+        dem: "elevation"
+        slope: "slope"
+    normalize: false

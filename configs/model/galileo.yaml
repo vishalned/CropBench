@@ -1,0 +1,32 @@
+_target_: cropbench.models.galileo.GalileoBackbone
+
+# These are kept for compatibility with other backbones.
+input_size: 0
+static_size: 0
+
+# For CYBench yield forecasting this should be 1 (regression target).
+num_classes: 1
+
+# Path to the Galileo model folder (must contain config.json + encoder.pt).
+# Override this in per-experiment configs.
+model_folder: "/home/vnedungadi/CropBench/external_code/galileo/data/models/nano"
+
+# Finetuning strategy: "full" | "linear_probing" | "rf" | "xgboost"
+finetune_method: "rf"
+
+# Patch size for the Galileo encoder. Use 1 for non-spatial (point-level) datasets.
+patch_size: 1
+
+# Random Forest hyperparameters (used when finetune_method = "rf")
+rf_n_estimators: 500
+rf_max_samples: 50000
+rf_n_jobs: -1
+
+# Modality configuration — see configs/experiment/cybench/galileo.yaml for examples.
+# Each downstream modality is mapped to Galileo band names.
+modalities_config:
+  feature_mapping: {}
+  temporal_modalities: []
+  downstream_features: {}
+  normalize: false       # Set to true to apply Galileo pretraining normalization
+  default_month: 5       # Fallback month index (0-indexed; 5 = June)

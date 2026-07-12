@@ -1,0 +1,59 @@
+# @package _global_
+defaults:
+  - _base/cropharvest
+  - override /model: galileo
+  - override /trainer: lightning_fm
+  - _self_
+
+preprocessing:
+  feature_selection:
+    use_feature_selection: true
+    features_to_keep:
+      sentinel1: all
+      sentinel2: all
+      meteo: all
+      elevation: all
+      ndvi: all
+
+model:
+  model_folder: "/home/vnedungadi/CropBench/external_code/galileo/data/models/nano"
+  finetune_method: "rf"
+  patch_size: 1
+
+  modalities_config:
+    temporal_modalities:
+      - sentinel1
+      - sentinel2
+      - meteo
+      - ndvi
+      - elevation
+    downstream_features:
+      sentinel1: ["VV", "VH"]
+      sentinel2: ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B9", "B11", "B12"]
+      meteo: ["temperature_2m", "total_precipitation"]
+      elevation: ["elevation", "slope"]
+      ndvi: ["NDVI"]
+    feature_mapping:
+      sentinel1:
+        VV: "VV"
+        VH: "VH"
+      sentinel2:
+        B2: "B2"
+        B3: "B3"
+        B4: "B4"
+        B5: "B5"
+        B6: "B6"
+        B7: "B7"
+        B8: "B8"
+        B8A: "B8A"
+        B11: "B11"
+        B12: "B12"
+      meteo:
+        temperature_2m: "temperature_2m"
+        total_precipitation: "total_precipitation_sum"
+      elevation:
+        elevation: "elevation"
+        slope: "slope"
+      ndvi:
+        NDVI: "NDVI"
+    normalize: false

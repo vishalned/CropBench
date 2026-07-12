@@ -1,0 +1,30 @@
+# @package _global_
+defaults:
+  - _base/phenology
+  - override /model: galileo
+  - override /trainer: lightning_fm
+  - _self_
+
+preprocessing:
+  temporal:
+    use_temporal_freq: monthly
+    use_temporal_strategy: mean
+  feature_selection:
+    use_feature_selection: true
+    features_to_keep:
+      meteo: ["temperature_2m"]
+
+model:
+  model_folder: "/home/vnedungadi/CropBench/external_code/galileo/data/models/nano"
+  finetune_method: "rf"
+  patch_size: 1
+
+  modalities_config:
+    temporal_modalities:
+      - meteo
+    downstream_features:
+      meteo: ["temperature_2m"]
+    feature_mapping:
+      meteo:
+        temperature_2m: "temperature_2m"
+    normalize: false

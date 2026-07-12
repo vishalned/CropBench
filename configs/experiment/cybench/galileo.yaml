@@ -1,0 +1,97 @@
+# @package _global_
+defaults:
+  - _base/cybench
+  - override /model: galileo
+  - override /trainer: lightning_fm
+  - _self_
+
+preprocessing:
+  feature_selection:
+    use_feature_selection: true
+    features_to_keep:
+      meteo: ["tmin", "tmax", "tavg", "prec", "rad"]
+      fpar: []
+      ndvi: all
+      soil_moisture: []
+      soil: []
+
+dataset:
+  dataset_name: maize_DE
+  preprocess:
+    enabled: true
+    use_expert_features: false
+    # Monthly aggregation → T=12, which fits Galileo's positional embeddings (max_sequence_length=24)
+    aggregate_time_series_to: month
+
+model:
+  model_folder: "/home/vnedungadi/CropBench/external_code/galileo/data/models/nano"
+  finetune_method: "rf"  # Try "full" or "linear_probing" for neural finetuning
+  patch_size: 1          # H=W=1 for point-level CYBench data
+
+  modalities_config:
+    # -----------------------------------------------------------------------
+    # Temporal modalities from CYBench
+    # -----------------------------------------------------------------------
+    temporal_modalities:
+      - meteo
+      - ndvi
+
+    # -----------------------------------------------------------------------
+    # Explicit feature order for each downstream modality.
+    # Must match TIME_SERIES_INPUTS in cybench.py (and the preprocessing).
+    # -----------------------------------------------------------------------
+    downstream_features:
+      meteo: ["tmin", "tmax", "tavg", "prec", "cwb", "rad"]
+      ndvi: ["ndvi"]
+
+    # -----------------------------------------------------------------------
+    # Feature mapping: downstream_feat → Galileo band name (or null to skip).
+    #
+    # Galileo TIME_BANDS  = ERA5_BANDS + TC_BANDS + VIIRS_BANDS
+    #   ERA5_BANDS  = ["temperature_2m", "total_precipitation_sum"]
+    #   TC_BANDS    = ["def", "soil", "aet"]
+    #   VIIRS_BANDS = ["avg_rad"]
+    #
+    # Galileo SPACE_TIME_BANDS = S1_BANDS + S2_BANDS + ["NDVI"]
+    #
+    # CYBench meteo uses different units than Galileo ERA5 pretraining:
+    #   - tavg (°C daily mean)  ≈ temperature_2m (K in ERA5; pretraining normalised)
+    #   - prec (mm/day)         ≈ total_precipitation_sum
+    #   - tmin, tmax, cwb, rad  → no direct Galileo band → mapped to null (ignored)
+    #
+    # ndvi maps to "NDVI" in Galileo's SPACE_TIME_BANDS.
+    # -----------------------------------------------------------------------
+    feature_mapping:
+      meteo:
+        tmin: null                         # no ERA5 equivalent
+        tmax: null                         # no ERA5 equivalent
+        tavg: "temperature_2m"             # ERA5
+        prec: "total_precipitation_sum"    # ERA5
+        cwb:  null                         # no ERA5 equivalent
+        rad:  null                         # no ERA5 equivalent
+      ndvi:
+        ndvi: "NDVI"                       # maps to SPACE_TIME_BANDS ["NDVI"]
+
+    # -----------------------------------------------------------------------
+    # Set normalize: true to apply Galileo pretraining normalization.
+    # Recommended: false if CropBench preprocessing already normalizes data.
+    # -----------------------------------------------------------------------
+    normalize: false
+    default_month: 5   # June (0-indexed); overridden by extras["date"] when available
+
+trainer:
+  max_epochs: 20
+  optimizer_type: adam
+  lr: 0.0001
+  weight_decay: 1e-4
+  use_scheduler: false
+  scheduler:
+    warmup_epochs: 5
+    min_lr: 1e-6
+    total_epochs: 20
+
+  warmup_epochs: 0
+  stage1:
+    lr: 1e-3
+  stage2:
+    lr: 1e-4
