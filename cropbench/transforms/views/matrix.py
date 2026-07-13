@@ -33,7 +33,7 @@ def _tensor_to_numpy(x: Any) -> np.ndarray:
     return np.asarray(x)
 
 
-def _flatten_sample(x: Dict[str, Any]) -> np.ndarray:
+def _flatten_sample(x: Dict[str, Any], static_modalities: Optional[List[str]] = None) -> np.ndarray:
     """
     Flatten a single sample x (dict of modalities) to a 1D feature vector.
 
@@ -47,6 +47,21 @@ def _flatten_sample(x: Dict[str, Any]) -> np.ndarray:
     parts: List[np.ndarray] = []
     for key in sorted(x.keys()):
         v = _tensor_to_numpy(x[key])
+        
+        # Check if modality is static
+        is_static = False
+        if static_modalities is not None:
+            is_static = key in static_modalities
+        else:
+            # Fallback temporal modalities list
+            temporal_keys = {"sentinel2", "sentinel1", "agera5", "fapar", "meteo", "ndvi", "soil_moisture", "dynamic_features", "weather"}
+            is_static = key not in temporal_keys
+            
+        if is_static:
+            # If 2D (C, T) and T > 1, slice to keep only the first time step [:, 0:1]
+            if v.ndim == 2 and v.shape[1] > 1:
+                v = v[:, 0:1]
+                
         parts.append(v.reshape(-1))
     return np.concatenate(parts, axis=0) if parts else np.zeros(0, dtype=np.float32)
 
@@ -54,6 +69,7 @@ def _flatten_sample(x: Dict[str, Any]) -> np.ndarray:
 def dataset_to_matrix(
     dataset: Any,
     max_samples: Optional[int] = None,
+    static_modalities: Optional[List[str]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, List[Dict[str, Any]]]:
     """
     Convert a dataset returning (x, y, extras) into matrix form for naive baselines.
@@ -64,6 +80,7 @@ def dataset_to_matrix(
                  y is scalar/1D; extras is a dict.
         max_samples: optional cap on the number of samples to use.
                      If None, use the full dataset.
+        static_modalities: optional list of static modality keys.
 
     Returns:
         X: (N, D) numpy array of flattened features
@@ -80,7 +97,7 @@ def dataset_to_matrix(
 
     for i in tqdm(range(n), desc="dataset_to_matrix"):
         x, y, extras = dataset[i]
-        row = _flatten_sample(x)
+        row = _flatten_sample(x, static_modalities)
         rows.append(row.astype(np.float32))
 
         targets.append(_tensor_to_numpy(y).reshape(-1)[0])
@@ -110,6 +127,7 @@ def dataset_to_matrix_dataloader(
     batch_size: int = 8,
     num_workers: int = 4,
     pin_memory: bool = False,
+    static_modalities: Optional[List[str]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, List[Dict[str, Any]]]:
     """
     Convert dataset to matrix form using a DataLoader for higher throughput.
@@ -150,6 +168,19 @@ def dataset_to_matrix_dataloader(
         parts: List[np.ndarray] = []
         for key in sorted_keys:
             v_np = _tensor_to_numpy(x_batch[key])
+            
+            is_static = False
+            if static_modalities is not None:
+                is_static = key in static_modalities
+            else:
+                temporal_keys = {"sentinel2", "sentinel1", "agera5", "fapar", "meteo", "ndvi", "soil_moisture", "dynamic_features", "weather"}
+                is_static = key not in temporal_keys
+                
+            if is_static:
+                # If 3D (B, C, T) and T > 1, slice to keep only the first time step [:, :, 0:1]
+                if v_np.ndim == 3 and v_np.shape[2] > 1:
+                    v_np = v_np[:, :, 0:1]
+                    
             parts.append(v_np.reshape(v_np.shape[0], -1))
 
         X_batch = np.concatenate(parts, axis=1).astype(np.float32, copy=False)

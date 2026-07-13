@@ -2,7 +2,7 @@
 #SBATCH --job-name=bench_cpu
 #SBATCH --output=/gpfs/home2/vnedungadi/CropBench/slurm_logs/bench_cpu_%A_%a.out
 #SBATCH --error=/gpfs/home2/vnedungadi/CropBench/slurm_logs/bench_cpu_%A_%a.err
-#SBATCH --mem=128G
+#SBATCH --mem=32G
 #SBATCH --partition=rome
 #SBATCH --time=24:00:00
 

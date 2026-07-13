@@ -51,9 +51,13 @@ def train_naive(cfg: DictConfig) -> None:
 
     if cfg.model_type == "matrix":
         logger.debug("Converting train and test sets to matrix format")
-        X_train, y_train, _ = dataset_to_matrix(splits["train"], max_samples=None)
-        X_val, y_val, _ = dataset_to_matrix(splits["val"], max_samples=None)
-        X_test, y_test, _ = dataset_to_matrix(splits["test"], max_samples=None)
+        static_mods = None
+        if hasattr(cfg.dataset, "modality_roles") and cfg.dataset.modality_roles is not None:
+            static_mods = list(cfg.dataset.modality_roles.get("static", []))
+            
+        X_train, y_train, _ = dataset_to_matrix(splits["train"], max_samples=None, static_modalities=static_mods)
+        X_val, y_val, _ = dataset_to_matrix(splits["val"], max_samples=None, static_modalities=static_mods)
+        X_test, y_test, _ = dataset_to_matrix(splits["test"], max_samples=None, static_modalities=static_mods)
 
     elif cfg.model_type == "sequence":
         # For GDD or other classic sequence baselines that consume (T, F) arrays

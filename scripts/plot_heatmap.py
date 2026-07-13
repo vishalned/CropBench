@@ -2,6 +2,7 @@ import os
 import json
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 import glob
 
 # Setup style
@@ -164,27 +165,20 @@ def main():
     for t in tasks_def:
         vals = load_task_values(t)
         
-        # Calculate normalization limits per task (per column)
+        # Calculate rank of each model (1 is best, M is worst)
         numeric_vals = [vals[m["key"]] for m in models_def]
+        sorted_indices = sorted(range(len(numeric_vals)), key=lambda i: numeric_vals[i], reverse=not t["invert"])
         
-        # Best and worst metrics
-        if t["invert"]:
-            v_best = min(numeric_vals)
-            v_worst = max(numeric_vals)
-        else:
-            v_best = max(numeric_vals)
-            v_worst = min(numeric_vals)
+        ranks = [0] * len(numeric_vals)
+        for rank, idx in enumerate(sorted_indices):
+            ranks[idx] = rank + 1
             
-        v_range = abs(v_best - v_worst) if v_best != v_worst else 1.0
-        
-        # Normalized values
+        # Normalize strictly by rank: best (rank 1) -> 1.0, worst (rank M) -> 0.0
+        M = len(models_def)
         normalized_vals = {}
-        for m in models_def:
-            v = vals[m["key"]]
-            if t["invert"]:
-                p = (v_worst - v) / v_range
-            else:
-                p = (v - v_worst) / v_range
+        for idx, m in enumerate(models_def):
+            r = ranks[idx]
+            p = (M - r) / (M - 1) if M > 1 else 1.0
             normalized_vals[m["key"]] = p
             
         col_data = t.copy()
@@ -213,8 +207,9 @@ def main():
     fig, ax = plt.subplots(figsize=(9.2, 5.0), facecolor='white')
     ax.set_facecolor('white')
 
-    # Draw standard heatmap with Blues colormap
-    im = ax.imshow(data, cmap="Blues", aspect="auto")
+    # Draw standard heatmap with custom gradient from white to #596F8C
+    cmap_custom = LinearSegmentedColormap.from_list("custom_cmap", ["#ffffff", "#596F8C"])
+    im = ax.imshow(data, cmap=cmap_custom, aspect="auto")
 
     # Configure axes ticks
     task_labels = [col["name"] for col in loaded_cols]
@@ -231,8 +226,8 @@ def main():
     for r_idx in range(len(models_def)):
         for c_idx in range(len(loaded_cols)):
             p = data[r_idx, c_idx]
-            # Use white text on dark backgrounds, dark blue on light
-            text_color = "#ffffff" if p > 0.55 else "#042C53"
+            # Use white text on dark backgrounds, clean slate dark color on light
+            text_color = "#ffffff" if p > 0.55 else "#1e293b"
             fw = 'bold' if p >= 0.98 else 'normal'
             
             ax.text(c_idx, r_idx, texts[r_idx][c_idx],

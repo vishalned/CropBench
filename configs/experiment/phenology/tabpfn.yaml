@@ -1,0 +1,5 @@
+# @package _global_
+defaults:
+  - _base/phenology
+  - override /model: tabpfn
+  - _self_
