@@ -12,6 +12,7 @@ from .yield_trend import YieldLinearTrendBaseline
 from .cropfm import CropFMBackbonePooled
 from .presto import PrestoFineTuningModel
 from .galileo import GalileoBackbone
+from .tabpfn import TabPFNBaseline
 
 __all__ = [
     "RandomForestBaseline",
@@ -24,4 +25,5 @@ __all__ = [
     "CropFMBackbonePooled",
     "PrestoFineTuningModel",
     "GalileoBackbone",
+    "TabPFNBaseline",
 ]

@@ -1,0 +1,3 @@
+_target_: cropbench.models.tabpfn.TabPFNBaseline
+device: "cpu"
+random_state: ${seed}

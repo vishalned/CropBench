@@ -1,0 +1,9 @@
+# @package _global_
+defaults:
+  - _base/cybench
+  - override /model: tabpfn
+  - _self_
+
+dataset:
+  preprocess:
+    use_expert_features: true
