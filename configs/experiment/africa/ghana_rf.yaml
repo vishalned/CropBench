@@ -1,7 +1,0 @@
-# @package _global_
-defaults:
-  - _base/africa
-  - _self_
-
-dataset:
-  country: ghana

@@ -1,199 +1,200 @@
-# CropBench – Overview
+# CropBench: A set of heterogeneous agriculture tasks to evaluate models
 
-CropBench is a collection of curated crop forecasting / yield mapping datasets plus baseline models and preprocessing utilities. It standardizes:
-
-- **Dataset APIs** around `(x, y, extras)`,
-- **Temporal / spatial wrappers** for calendar‑aligned aggregation and pixel‑level views,
-- **Naive baselines** (RF / XGBoost / GDD / linear trend) wired through a single training script,
-- **Normalization** based on per‑dataset statistics saved to JSON.
-
-For detailed per‑dataset documentation, see `cropbench/datasets/README.md`.
+**CropBench** is a standardized benchmarking suite designed for multi-modal, spatial-temporal machine learning in agriculture. It unifies diverse agricultural evaluation tasks—ranging from crop yield forecasting and pixel-level yield mapping to crop type classification, semantic segmentation, and time-to-event phenology prediction—under a single, clean PyTorch interface.
 
 ---
 
-## 1. Quickstart
+## Table of Contents
 
-### 1.1 Install and setup
+- [1. Overview & Key Features](#1-overview--key-features)
+- [2. Quickstart & Installation](#2-quickstart--installation)
+- [3. Documentation Hub](#3-documentation-hub)
+- [4. Benchmark Datasets](#4-benchmark-datasets)
+- [5. Baseline & Foundation Models](#5-baseline--foundation-models)
+- [6. Generic Preprocessing & Data Wrappers](#6-generic-preprocessing--data-wrappers)
+  - [6.1 Spatial Flattening](#61-spatial-flattening)
+  - [6.2 Temporal Calendar Alignment](#62-temporal-calendar-alignment)
+  - [6.3 Standardized Normalization](#63-standardized-normalization)
+- [7. Benchmark Training & Evaluation Workflow](#7-benchmark-training--evaluation-workflow)
+- [8. Repository Structure](#8-repository-structure)
+- [9. Citation](#9-citation)
 
-Use your preferred environment manager; in brief:
+---
+
+## 1. Overview & Key Features
+
+Agricultural tasks present unique ML challenges: irregular temporal sampling, complex multi-modal satellite sensors (Sentinel-1 SAR, Sentinel-2 Optical, Planet, weather reanalysis), spatial shifts, and varying spatial resolutions (patch-level, parcel-level, pixel-level, NUTS-3 regional).
+
+CropBench addresses these challenges with:
+- **Standardized Tuple API**: Every dataset implements a uniform `(x, y, extras)` item contract.
+- **Heterogeneous Task Coverage**: Yield forecasting, pixel yield mapping, crop type classification, semantic segmentation, and phenology prediction.
+- **Generic Data Wrappers**: Modular components for spatial patch flattening, calendar-aligned temporal aggregation, and per-split feature normalization.
+- **Unified Training Pipeline**: A Hydra-backed entrypoint (`train.py`) supporting classical tabular baselines, deep sequence architectures, and Earth Observation (EO) Foundation Models (CropFM, Galileo).
+
+---
+
+## 2. Quickstart & Installation
+
+### Setup Environment
 
 ```bash
-conda create -n cropbench python=3.11
+# Clone repository
+git clone https://github.com/vishalned/CropBench.git
+cd CropBench
+
+# Create and activate environment
+conda create -n cropbench python=3.11 -y
 conda activate cropbench
+
+# Install in editable mode
 pip install -e .
 ```
 
-Make sure you have downloaded and preprocessed at least one dataset (see `cropbench/datasets/README.md` and the scripts in `cropbench/utils/`).
+### Run an Experiment
 
-### 1.2 Run a naive baseline
-
-All non‑deep baselines share a single entrypoint:
+Run baseline training via Hydra configuration entrypoint:
 
 ```bash
-python train_naive.py experiment=yieldmapping_switzerland/rf
+# Train Random Forest baseline on Swiss Yield Mapping
+python train.py experiment=yieldmapping_switzerland/rf
+
+# Train XGBoost on CY-Bench Maize Germany
+python train.py experiment=cybench_maize_de/xgboost
+
+# Run LSTM sequence baseline
+python train.py experiment=cybench_maize_de/lstm
 ```
 
-- `train_naive.py` uses Hydra with `configs/config.yaml` as the root.
-- Experiments live under `configs/experiment/...` and select:
-  - a dataset (`configs/dataset/*.yaml`),
-  - a model (`configs/model/*.yaml`),
-  - preprocessing options (spatial flattening, temporal aggregation, normalization),
-  - and a `model_type` (`matrix`, `sequence`, or `year_trend`) that controls how `(x, y, extras)` are adapted to the model.
+---
 
-You can define additional experiments by adding new YAMLs under `configs/experiment/` and pointing them at existing dataset/model configs.
+## 3. Documentation Hub
+
+For in-depth guides and API references, explore our specialized documentation modules:
+
+- 📊 **[Datasets Guide](cropbench/datasets/README.md)**: Deep dive into dataset formats, satellite modalities, raw directory layouts, crop calendars, and output tuple specs.
+- 🤖 **[Models & Baselines Guide](cropbench/models/README.md)**: Details on classical models, deep learning sequence models, domain heuristics, and pre-trained EO Foundation Models.
 
 ---
 
-## 2. Generic processing wrappers
+## 4. Benchmark Datasets
 
-This section summarizes the common wrappers and conventions that apply across datasets, adapted from the detailed change log.
+CropBench integrates 6 curated dataset suites covering diverse geographic regions and agricultural tasks:
 
-### 2.1 Spatial flattening (patch → pixels)
-
-Module: `cropbench/datasets/processing/spatial.py`
-
-- **`SpatialFlatteningDataset`**
-  - Wraps a dataset that returns `(x_dict, y, extras)` where each `x_dict[key]` has shape `(C, H, W, T)`.
-  - Reinterprets the index space so each **pixel** becomes a sample.
-  - Returns:
-    - `x_dict_flat[key]` shaped `(C, T)` (time last),
-    - scalar `y`,
-    - `extras` including the original index, row/col, etc.
-  - Use this for **Africa Crop Type Mapping** when you need pixel‑level samples instead of patches.
-
-### 2.2 Temporal aggregation (calendar‑aligned)
-
-Module: `cropbench/datasets/processing/temporal.py`
-
-- **`TemporalAggregationDataset`**
-  - Wraps any dataset that returns `(x, y, extras)` and exposes **dates** in `extras["dates"]`:
-    - A 1D array of `YYYYMMDD` integers, or
-    - A dict of such arrays per modality.
-  - Assumes **time‑last** tensors:
-    - `(C, T)`, `(F, T)` or `(C, H, W, T)`.
-  - Aggregates into calendar buckets:
-    - **`freq`**: `'weekly'`, `'biweekly'`, `'monthly'`, `'dekad'`, or `None`.
-    - **`strategy`**: `'mean'`, `'max'`, `'min'`, `'sum'`, `'median'` (default `'mean'`).
-  - Empty buckets are filled with zeros.
-
-This wrapper is used for **Africa**, **BreizhCrop**, **Swiss Yield Mapping**, and **PEP725 Phenology** when you want calendar‑aligned views. For **CYBench**, use the in‑dataset `preprocess_raw_data()` method instead (it implements crop‑season specific logic).
-
-### 2.3 Convention: time last + dates in `extras`
-
-All time‑series datasets that participate in temporal aggregation follow the same convention:
-
-- `x` or `x_dict[key]` has **time as the last axis**: `(F, T)` or `(C, T)` or `(C, H, W, T)`.
-- `extras["dates"]` contains the corresponding dates as integers `YYYYMMDD`, either as:
-  - a single 1D array, or
-  - a dict of 1D arrays keyed by modality.
-
-This is what allows generic wrappers to work without knowing dataset internals.
+| Dataset | Task Type | Modalities | Resolution / Axis | Target | Link |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **CY-Bench** | Crop Yield Forecasting | Meteo, FPAR, NDVI, SSM, Soil | Region (NUTS-3), Daily/Dekadal | Yield (t/ha) | [Details](cropbench/datasets/README.md#2-cy-bench-yield-forecasting-dataset) |
+| **Swiss Yield Mapping** | Pixel Yield Mapping | Sentinel-2 L2A (10 bands), Meteo | Pixel-level (10m), ~8–11 scenes | Pixel Yield | [Details](cropbench/datasets/README.md#3-swiss-yield-mapping-dataset-perich-et-al) |
+| **BreizhCrop** | Crop Type Classification | Sentinel-2 L2A (13 bands) | Parcel-level, 45 time steps | 13 Crop Types | [Details](cropbench/datasets/README.md#4-breizhcrop-crop-type-classification-dataset) |
+| **Maize Phenology** | Time-to-Event Regression | OpenMeteo (Mean Temp, Daylight) | Station-level, 365 daily steps | BBCH 51 DOY | [Details](cropbench/datasets/README.md#5-pep725--openmeteo-maize-phenology-dataset) |
+| **YieldSAT** | Crop Yield Prediction | Sentinel-2, Weather, DEM, Soil | Farm/Pixel-level, 24 time steps | Crop Yield | [Details](cropbench/datasets/README.md#6-yieldsat-crop-yield-dataset) |
+| **CropHarvest** | Crop Classification | Sentinel-1, Sentinel-2, Meteo, DEM | Global points, 12 monthly steps | Crop Label | [Details](cropbench/datasets/README.md#7-cropharvest-land-cover--crop-dataset) |
 
 ---
 
-## 3. Normalization
+## 5. Baseline & Foundation Models
 
-Normalization is handled via statistics computed once on the train split and stored in JSON.
+CropBench supports four model families wired into a standardized evaluation pipeline:
 
-- **`compute_dataset_stats(dataset, path, ...)`** (in `cropbench.transforms.normalization.stats`):
-  - Iterates over `(x, y, extras)` on a **train** dataset.
-  - Supports:
-    - single tensor `x` of shape `(F, T)` or `(F,)`, or
-    - dict `x_dict[key]` with tensors of shape `(F, T)` / `(F,)`.
-  - Computes per‑feature **mean** and **std**:
-    - Either a global `(F,)` for single tensors, or
-    - One `(F,)` per key for dicts.
-  - Saves a JSON file with `mean`, `std`, and bookkeeping info (`eps`, `feature_axis`, keys).
+1. **Classical / Tabular Baselines**: `RandomForestBaseline`, `XGBoostBaseline`, `TabPFNBaseline`.
+2. **Domain & Trend Baselines**: `PhenologyGDDBaseline` (Growing Degree Days), `PhenologyMeanBaseline`, `YieldLinearTrendBaseline`.
+3. **Deep Learning Sequence Models**: `LSTMBaseline`, `TransformerBaseline`.
+4. **Earth Observation Foundation Models**: `CropFMBackbonePooled` (CropFM), `GalileoBackbone` (Galileo).
 
-- **`NormalizedDataset(base_ds, stats_path)`** (in `cropbench.transforms.normalization.wrapper`):
-  - Wraps any dataset whose `__getitem__` returns `(x, y, extras)`.
-  - On each `__getitem__`, it:
-    - Loads stats from the JSON,
-    - Applies `(x - mean) / (std + eps)` along the feature axis,
-    - Returns `(x_norm, y, extras)`.
-
-In `train_naive.py`, the preprocessing pipeline roughly does:
-
-1. Instantiate the base dataset for each split.
-2. Optionally wrap with:
-   - `SpatialFlatteningDataset` (for Africa),
-   - `TemporalAggregationDataset` (for calendar aggregation).
-3. If `cfg.preprocessing.normalize.use_normalize` is `true`:
-   - If `normalize_stats_path` is not set, derive a default path from the dataset root.
-   - Call `compute_dataset_stats` on the train split (optionally controlled by `force_recompute`).
-   - Wrap all splits in `NormalizedDataset` with the same stats file.
-
-This ensures consistent normalization across train/val/test for tabular/flattened baselines.
+See the **[Models README](cropbench/models/README.md)** for architecture details and parameter specifications.
 
 ---
 
-## 4. Model types and how data is adapted
+## 6. Generic Preprocessing & Data Wrappers
 
-`train_naive.py` uses `cfg.model_type` to decide how to turn `(x, y, extras)` into inputs for a given baseline:
+### 6.1 Spatial Flattening
+Module: `cropbench.datasets.processing.spatial`
+- **`SpatialFlatteningDataset`**: Converts multi-modal patch tensors $(C, H, W, T)$ into pixel-level sample representations $(C, T)$ for tabular baselines.
 
-- **`model_type: "matrix"`** (RF / XGBoost / other tabular models)
-  - Uses `dataset_to_matrix(ds)` from `cropbench.transforms.views.matrix`.
-  - For each `(x, y, extras)`:
-    - If `x` is a tensor `(F, T)` or array, it is flattened to a 1D vector.
-    - If `x` is a dict, each value is flattened and concatenated in a deterministic key order.
-  - Stacks these vectors into `X ∈ ℝ^{N×D}` and returns `(X, y, extras_list)`.
+### 6.2 Temporal Calendar Alignment
+Module: `cropbench.datasets.processing.temporal`
+- **`TemporalAggregationDataset`**: Aggregates time-last tensors $(F, T)$ into uniform calendar buckets (`'weekly'`, `'biweekly'`, `'monthly'`, `'dekad'`) using reduction strategies (`'mean'`, `'max'`, `'median'`).
 
-- **`model_type: "sequence"`** (e.g. GDD baseline)
-  - Uses `collect_sequences(ds)`:
-    - Assumes `x` is `(F, T)`; transposes to `(T, F)` for sequence‑first models.
-    - Returns a Python list of `(T, F)` arrays plus a 1D label array.
-  - `PhenologyGDDBaseline` then picks the appropriate temperature feature from `F`.
-
-- **`model_type: "year_trend"`** (linear trend baseline)
-  - Uses `collect_years_and_targets(ds, year_key)`:
-    - Extracts `extras[year_key]` (e.g. `year` for CYBench, `harvest_year` for yieldmapping),
-    - Builds 1D arrays for `years` and `targets`.
-  - `YieldLinearTrendBaseline` fits a simple `y ≈ a + b * year` regression on these arrays.
-
-All of these paths reuse the same dataset objects; only the **view** of the data changes.
+### 6.3 Standardized Normalization
+Module: `cropbench.transforms.normalization`
+- **`compute_dataset_stats`**: Computes mean and standard deviation per feature across the training split and writes them to a JSON file.
+- **`NormalizedDataset`**: Wraps any dataset to apply $x_{\text{norm}} = \frac{x - \mu}{\sigma + \epsilon}$ dynamically on `__getitem__`.
 
 ---
 
-## 5. Per‑dataset notes (high level)
+## 7. Benchmark Training & Evaluation Workflow
 
-For full details, see `cropbench/datasets/README.md`. Briefly:
+All experiments are controlled via Hydra configuration files in `configs/`.
 
-- **CY-Bench Yield Forecasting Dataset**
-  - Source: `external_code/AgML-CY-Bench`.
-  - `CYBenchYieldDataset` reads CSV files (`yield`, `soil`, `location`, `meteo`, `fpar`, `ndvi`, `soil_moisture`) per crop/country.
-  - Uses crop‑season calendars to define `sos_date`, `eos_date`, `cutoff_date`, and `season_window_length`.
-  - `preprocess_raw_data(aggregate_time_series_to=...)`:
-    - Interpolates daily series to a fixed crop‑season window (same length across years),
-    - Optionally aggregates to `"week"` or `"dekad"`,
-    - Replaces raw temporal sources with a single combined time‑series key.
-  - Returns `(x_dict, y, extras)` with scalar static features and 1D temporal series (time last).
+```
+configs/
+├── config.yaml              # Global default settings
+├── dataset/                 # Dataset configurations (cybench.yaml, yieldmapping.yaml, etc.)
+├── model/                   # Model hyperparameters (rf.yaml, xgboost.yaml, cropfm.yaml, etc.)
+├── experiment/              # Combined experiment configs (dataset + model + wrappers)
+└── trainer/                 # Training strategies (naive, lightning_nn, lightning_fm, walk_forward)
+```
 
-- **Swiss Yield Mapping Dataset**
-  - Wrapper around NPZ + CSV produced by `preprocess_yieldmapping_switzerland.py`.
-  - One sample per **pixel‑year**; `x` is `(F, T_i)` with variable length across pixels, `extras["dates"]` holds `YYYYMMDD` dates.
-  - Suitable for matrix baselines via flattening and for sequence models via custom sequence adapters.
+The unified entrypoint `train.py` maps `trainer.type` to the corresponding trainer module:
 
-- **PEP725 Phenology Time Series**
-  - Wrapper around NPZ + CSV produced by `preprocess_pep725_maize_to_phenology.py`.
-  - Sequences are truncated to a common length `T = min(lengths)`, daily resolution; `extras["dates"]` holds `YYYYMMDD`.
-  - Used with the GDD baseline (`PhenologyGDDBaseline`) and matrix baselines.
-
-- **BreizhCrop**
-  - Delegates to `breizhcrops.BreizhCrops` and concatenates regions into train/val/test.
-  - Returns `(x, y, extras)` where `x` has shape `(num_features, sequence_length)`; `extras["dates"]` are DOA dates in `YYYYMMDD`.
-  - Can be fed into `TemporalAggregationDataset` and matrix baselines.
-
-- **Africa Crop Type Mapping**
-  - Patch‑based segmentation dataset with multi‑modal time‑series imagery.
-  - Use `SpatialFlatteningDataset` for pixel‑level samples and `TemporalAggregationDataset` for calendar buckets if desired.
+```python
+# train.py dispatch mapping
+model_mapping = {
+    "naive": train_naive,         # Classical models & GDD
+    "lightning_nn": train_nn,     # Deep PyTorch sequence models
+    "lightning_fm": train_fm,     # EO Foundation model fine-tuning
+    "walk_forward": train_walk_forward, # Temporal cross-validation
+}
+```
 
 ---
 
-## 6. Where to look next
+## 8. Repository Structure
 
-- **Datasets**: `cropbench/datasets/README.md`
-- **Preprocessing scripts**: `cropbench/utils/`
-- **Naive baselines and training logic**: `train_naive.py`
-- **Models**: `cropbench/models/` (RF, XGBoost, GDD, trend, LSTM, Transformer)
+```
+CropBench/
+├── README.md                      # Main repository documentation & TOC
+├── train.py                       # Main Hydra entrypoint for all benchmark experiments
+├── pyproject.toml                 # Package configuration
+├── requirements.txt               # Dependencies
+├── configs/                       # Hydra configuration directory
+│   ├── config.yaml
+│   ├── dataset/                   # Per-dataset configs
+│   ├── model/                     # Per-model configs
+│   └── experiment/                # Experiment definitions
+├── cropbench/                     # Core Python package
+│   ├── datasets/                  # Dataset implementations & dataset README
+│   │   ├── README.md
+│   │   ├── cybench.py
+│   │   ├── yieldmapping.py
+│   │   ├── breizhcrop.py
+│   │   ├── phenology.py
+│   │   ├── yieldsat.py
+│   │   └── cropharvest.py
+│   ├── models/                    # Model wrappers & models README
+│   │   ├── README.md
+│   │   ├── random_forest.py
+│   │   ├── xgboost.py
+│   │   ├── lstm.py
+│   │   ├── transformer.py
+│   │   └── cropfm.py
+│   ├── training/                  # Training loops (naive, nn, fm, walk-forward)
+│   ├── transforms/                # Data views & normalization wrappers
+│   └── utils/                     # Preprocessing scripts
+```
 
-The intent is to keep `README.md` as a high‑level orientation, with `cropbench/datasets/README.md` and the configs under `configs/` as the main references for day‑to‑day use.
+---
+
+## 9. Citation
+
+If you use CropBench in your research or evaluation benchmark, please cite our repository:
+
+```bibtex
+@software{cropbench2026,
+  author       = {Nedungadi, Vishal and Contributors},
+  title        = {CropBench: A set of heterogeneous agriculture tasks to evaluate models},
+  year         = {2026},
+  publisher    = {GitHub},
+  journal      = {GitHub Repository},
+  howpublished = {\url{https://github.com/vishalned/CropBench}}
+}
+```

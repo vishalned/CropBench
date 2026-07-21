@@ -17,7 +17,6 @@ conda activate cropbench
 
 # python train_naive.py -m +experiment=phenology/gdd,phenology/rf,phenology/xgboost
 # python train_fm.py -m +experiment=cybench/transformer model=cropfm
-# python train_fm.py -m +experiment=africa/southsudan model=cropfm
 
 python -u tmp_download.py
 

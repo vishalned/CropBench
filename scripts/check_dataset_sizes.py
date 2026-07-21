@@ -133,34 +133,6 @@ def check_yieldsat():
     except Exception as e:
         print(f"Import/setup error: {e}")
 
-def check_africa():
-    print("\n=== Africa Crop Type Mapping ===")
-    try:
-        try:
-            from cropbench.datasets import AfricaCropTypeMappingDataset
-        except ImportError:
-            print("AfricaCropTypeMappingDataset not in cropbench.datasets.")
-            return
-            
-        root_dir = "/gpfs/work4/0/prjs1788/CropBench/data/africa_crop_type_mapping_v1.0/"
-        if not os.path.exists(root_dir):
-            print(f"Path does not exist: {root_dir}")
-            return
-        
-        for split in ["train", "val", "test"]:
-            try:
-                ds = AfricaCropTypeMappingDataset(
-                    root_dir=root_dir,
-                    country="ghana",
-                    split=split,
-                    modalities=["sentinel2"],
-                )
-                print(f"ghana {split} size: {len(ds)}")
-            except Exception as e:
-                print(f"Failed to load ghana for split {split}: {e}")
-    except Exception as e:
-        print(f"Import/setup error: {e}")
-
 if __name__ == "__main__":
     check_cybench()
     check_yieldmapping()
@@ -168,4 +140,3 @@ if __name__ == "__main__":
     check_breizhcrop()
     check_cropharvest()
     check_yieldsat()
-    check_africa()

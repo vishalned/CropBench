@@ -25,8 +25,6 @@ EXPERIMENTS=(
     # "phenology/xgboost"
     # "yieldmapping/rf"
     # "breizhcrop/rf"
-    # "africa/southsudan_rf"
-    # "africa/ghana_rf"
     # "cybench/lstm"
     # "cybench/transformer"
     # "phenology/lstm"

@@ -1,3 +1,8 @@
-breizhcrops
 pytorch-lightning
 torchmetrics
+breizhcrops
+hydra-core
+loguru
+scikit-learn
+xgboost
+tabpfn
