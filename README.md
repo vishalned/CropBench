@@ -184,17 +184,3 @@ CropBench/
 
 ---
 
-## 9. Citation
-
-If you use CropBench in your research or evaluation benchmark, please cite our repository:
-
-```bibtex
-@software{cropbench2026,
-  author       = {Nedungadi, Vishal and Contributors},
-  title        = {CropBench: A set of heterogeneous agriculture tasks to evaluate models},
-  year         = {2026},
-  publisher    = {GitHub},
-  journal      = {GitHub Repository},
-  howpublished = {\url{https://github.com/vishalned/CropBench}}
-}
-```
