@@ -163,7 +163,7 @@ class YieldSATDataset(Dataset):
         self._cached_dates = dates_encoded_2d.T.astype(np.int64)
         self._cached_years = self._years[self._indices].astype(np.int32)
 
-        # VERY IMPORTANT: Close xarray so it releases all file descriptors before workers spawn.
+        # Close xarray
         ds.close()
         print(f"Setup complete. Streaming {len(self._indices)} samples from disk.")
 
