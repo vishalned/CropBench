@@ -144,7 +144,7 @@ def main():
             
     ax1.set_xticks(x_r2)
     ax1.set_xticklabels([t["name"] for t in r2_tasks], fontsize=10)
-    ax1.set_xlabel("Yield Tasks", fontsize=10, labelpad=8)
+    ax1.set_xlabel("Yield Estimation", fontsize=10, labelpad=8)
     ax1.set_ylim(-r2_limit, r2_limit)
     ax1.set_xlim(-0.35, 2.15)
     for sep in [0.3, 0.9, 1.5]:
@@ -179,7 +179,7 @@ def main():
             
     ax2.set_xticks(x_mae)
     ax2.set_xticklabels([t["name"] for t in mae_tasks], fontsize=10)
-    ax2.set_xlabel("Phenology Tasks", fontsize=10, labelpad=8)
+    ax2.set_xlabel("Phenology Estimation", fontsize=10, labelpad=8)
     ax2.set_ylim(-mae_limit, mae_limit)
     ax2.set_xlim(-0.35, 0.35)
 
@@ -212,7 +212,7 @@ def main():
             
     ax3.set_xticks(x_f1)
     ax3.set_xticklabels([t["name"] for t in f1_tasks], fontsize=10)
-    ax3.set_xlabel("Crop Classification Tasks", fontsize=10, labelpad=8)
+    ax3.set_xlabel("Crop Type Mapping", fontsize=10, labelpad=8)
     ax3.set_ylim(-f1_limit, f1_limit)
     ax3.set_xlim(-0.35, 0.95)
     ax3.axvline(0.3, color='#cbd5e1', linestyle='--', linewidth=0.8, zorder=1)

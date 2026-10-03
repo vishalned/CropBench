@@ -115,7 +115,7 @@ axis_labels = [
     ("Spatial\nUnit", 90),
     ("Farming\nSystem", 90 - 72),
     ("Split\nDesign", 90 - 2 * 72),
-    ("Task\nType", 90 - 3 * 72),
+    ("Target\nType", 90 - 3 * 72),
     ("Dataset\nSize", 90 - 4 * 72),
 ]
 

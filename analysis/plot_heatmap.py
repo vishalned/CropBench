@@ -54,7 +54,7 @@ STRUCTURAL_AXES = OrderedDict([
         "crop_kenya":  "Spatial",
         "crop_france": "Spatial",
     }),
-    ("Task Type", {
+    ("Target Type", {
         "yield_de":    "Regression",
         "yield_us":    "Regression",
         "yield_sn":    "Regression",
